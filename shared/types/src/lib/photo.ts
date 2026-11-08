@@ -77,6 +77,8 @@ export interface AdminPhoto {
 export interface AllPhotosResponse {
   photos: AdminPhoto[];
   total: number;
+  countries: Array<{ id: number; name: string }>;
+  stateIds: number[];
 }
 
 export interface ExifMetadata {

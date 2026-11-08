@@ -13,13 +13,6 @@ import { CountryService, Country } from '../../services/country.service';
 import { Subject, EMPTY } from 'rxjs';
 import { switchMap, takeUntil } from 'rxjs/operators';
 
-/**
- * Maps GeoJSON feature names back to DB country names where they differ.
- */
-const GEOJSON_TO_DB_NAME: Record<string, string> = {
-  'United States of America': 'United States',
-};
-
 @Component({
   selector: 'app-home',
   imports: [MapComponent],
@@ -64,8 +57,10 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   /** Find the country abbreviation for a GeoJSON feature name */
   private getCountryAbbr(featureName: string): string {
-    const dbName = GEOJSON_TO_DB_NAME[featureName] || featureName;
-    const country = this.countries().find((c) => c.name.toLowerCase() === dbName.toLowerCase());
+    const mapName = this.countryService.getMapCountryName(featureName);
+    const country = this.countries().find(
+      (c) => this.countryService.getMapCountryName(c.name) === mapName
+    );
     return country?.abbreviation || country?.name || featureName;
   }
 

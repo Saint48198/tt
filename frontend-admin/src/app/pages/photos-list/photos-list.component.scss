@@ -11,7 +11,15 @@
 
   .page-header-left {
     display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 0.5rem;
+  }
+
+  .page-title-row {
+    display: flex;
     align-items: baseline;
+    flex-wrap: wrap;
     gap: 0.75rem;
   }
 
@@ -46,83 +54,127 @@
   }
 }
 
+// The gallery grows into the space released by the collapsed filters.
+.photos-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 1.5rem;
+}
+
+.photos-content {
+  min-width: 0;
+}
+
+.filters-panel {
+  width: 300px;
+  justify-self: end;
+  overflow: hidden;
+  transition: width 200ms ease;
+  box-sizing: border-box;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+
+  &:not([open]) {
+    width: 48px;
+
+    summary {
+      position: relative;
+      justify-content: center;
+      padding: 1rem 0;
+    }
+
+    .filter-icon,
+    .filters-title {
+      display: none;
+    }
+
+    .collapse-icon {
+      margin-left: 0;
+    }
+
+    .active-filter-indicator {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+    }
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 1rem;
+    cursor: pointer;
+    list-style: none;
+    font-weight: 500;
+    color: #374151;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &:focus-visible {
+      outline: 2px solid #6366f1;
+      outline-offset: 2px;
+      border-radius: 10px;
+    }
+  }
+
+  .collapse-icon {
+    margin-left: auto;
+  }
+
+  &[open] .collapse-icon {
+    transform: rotate(180deg);
+  }
+
+  .active-filter-indicator {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #6366f1;
+  }
+}
+
+@media (max-width: 900px) {
+  .photos-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .filters-panel {
+    grid-row: 1;
+    width: 100%;
+
+    &:not([open]) {
+      width: 48px;
+    }
+  }
+
+  .page-header,
+  .page-header .page-header-right {
+    flex-wrap: wrap;
+  }
+}
+
 .filters-bar {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  margin-bottom: 1.5rem;
+  padding: 0 1rem 1rem;
 
   .filters-row {
     display: flex;
     gap: 1rem;
     align-items: stretch;
-    flex-wrap: wrap;
-  }
-
-  .filters-row-secondary {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 1rem;
-  }
-
-  .date-sort-group {
-    display: flex;
-    align-items: center;
-
-    .date-field-toggle {
-      ::ng-deep {
-        .mat-button-toggle-label-content {
-          padding: 0 10px;
-          line-height: 34px;
-          font-size: 0.8rem;
-        }
-
-        .mat-pseudo-checkbox {
-          display: none !important;
-        }
-
-        // Remove right border-radius on last toggle so it connects to sort button
-        .mat-button-toggle:last-of-type .mat-button-toggle-button {
-          border-radius: 0;
-        }
-      }
-    }
-
-    .sort-dir-btn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      height: 34px;
-      width: 36px;
-      border: 1px solid rgba(0, 0, 0, 0.12);
-      border-left: none;
-      border-radius: 0 16px 16px 0;
-      background: #fff;
-      cursor: pointer;
-      transition: background 0.15s ease;
-
-      &:hover {
-        background: #f3f4f6;
-      }
-
-      mat-icon {
-        font-size: 16px;
-        width: 16px;
-        height: 16px;
-        color: #374151;
-      }
-
-      .fa-solid {
-        font-size: 14px;
-        color: #374151;
-      }
-    }
+    flex-direction: column;
   }
 
   .filter-field {
     flex: 1;
-    min-width: 160px;
+    min-width: 0;
+    width: 100%;
   }
 }
 
@@ -466,4 +518,89 @@ mat-paginator {
   padding: 1.5rem 0;
   color: #9ca3af;
   font-size: 0.8rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filters-panel {
+    transition: none;
+  }
+}
+
+.photos-filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1rem;
+
+  .selected-filters {
+    margin: 0;
+    color: #6b7280;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+}
+
+.photos-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+  gap: 1rem;
+
+  .date-sort-group {
+    display: flex;
+    align-items: center;
+
+    .date-field-toggle {
+      ::ng-deep {
+        .mat-button-toggle-label-content {
+          padding: 0 10px;
+          line-height: 34px;
+          font-size: 0.8rem;
+        }
+
+        .mat-pseudo-checkbox {
+          display: none !important;
+        }
+
+        // Remove right border-radius on last toggle so it connects to sort button
+        .mat-button-toggle:last-of-type .mat-button-toggle-button {
+          border-radius: 0;
+        }
+      }
+    }
+
+    .sort-dir-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 34px;
+      width: 36px;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      border-left: none;
+      border-radius: 0 16px 16px 0;
+      background: #fff;
+      cursor: pointer;
+      transition: background 0.15s ease;
+
+      &:hover {
+        background: #f3f4f6;
+      }
+
+      mat-icon {
+        font-size: 16px;
+        width: 16px;
+        height: 16px;
+        color: #374151;
+      }
+
+      .fa-solid {
+        font-size: 14px;
+        color: #374151;
+      }
+    }
+  }
 }

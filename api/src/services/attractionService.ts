@@ -325,7 +325,7 @@ class AttractionService {
     const whereClause = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
     const baseSelect = `
-      SELECT attractions.id, attractions.name, attractions.lat, attractions.lng,
+      SELECT attractions.id, attractions.name, attractions.country_id, attractions.lat, attractions.lng,
              attractions.last_visited, attractions.wiki_term,
              attractions.created_date, attractions.updated_date, attractions.disabled_date,
              countries.name AS country_name

@@ -1,10 +1,12 @@
 <div class="photos-list-page">
   <div class="page-header">
     <div class="page-header-left">
-      <h1>Photos</h1>
-      @if (!loading()) {
-        <span class="photo-count">{{ total() | number }} photos</span>
-      }
+      <div class="page-title-row">
+        <h1>Photos</h1>
+        @if (!loading()) {
+          <span class="photo-count">{{ total() | number }} photos</span>
+        }
+      </div>
     </div>
     <div class="page-header-right">
       <mat-button-toggle-group
@@ -27,78 +29,13 @@
     </div>
   </div>
 
-  <div class="filters-bar">
-    <div class="filters-row">
-      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
-        <mat-label>Country</mat-label>
-        <mat-select
-          [value]="countryFilter()"
-          (selectionChange)="onCountryChange($event.value)"
-          [disabled]="unassignedFilter()"
-        >
-          <mat-option [value]="null">All</mat-option>
-          @for (country of countryOptions(); track country.id) {
-            <mat-option [value]="country.id">{{ country.name }}</mat-option>
-          }
-        </mat-select>
-        @if (loadingCountries()) {
-          <mat-spinner matSuffix diameter="18"></mat-spinner>
-        }
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
-        <mat-label>State</mat-label>
-        <mat-select
-          [value]="stateFilter()"
-          (selectionChange)="onStateChange($event.value)"
-          [disabled]="unassignedFilter()"
-        >
-          <mat-option [value]="null">All</mat-option>
-          @for (state of stateOptions(); track state.id) {
-            <mat-option [value]="state.id">{{ state.name }}</mat-option>
-          }
-        </mat-select>
-        @if (loadingStates()) {
-          <mat-spinner matSuffix diameter="18"></mat-spinner>
-        }
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
-        <mat-label>City</mat-label>
-        <mat-select
-          [value]="cityFilter()"
-          (selectionChange)="onCityChange($event.value)"
-          [disabled]="unassignedFilter()"
-        >
-          <mat-option [value]="null">All</mat-option>
-          @for (city of cityOptions(); track city.id) {
-            <mat-option [value]="city.id">{{ city.name }}</mat-option>
-          }
-        </mat-select>
-        @if (loadingCities()) {
-          <mat-spinner matSuffix diameter="18"></mat-spinner>
-        }
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
-        <mat-label>Attraction</mat-label>
-        <mat-select
-          [value]="attractionFilter()"
-          (selectionChange)="onAttractionChange($event.value)"
-          [disabled]="unassignedFilter()"
-        >
-          <mat-option [value]="null">All</mat-option>
-          @for (attraction of attractionOptions(); track attraction.id) {
-            <mat-option [value]="attraction.id">{{ attraction.name }}</mat-option>
-          }
-        </mat-select>
-        @if (loadingAttractions()) {
-          <mat-spinner matSuffix diameter="18"></mat-spinner>
-        }
-      </mat-form-field>
-    </div>
-
-    <div class="filters-row-secondary">
+  <div class="photos-filter-row">
+    @if (selectedFilterLabels().length > 0) {
+      <p class="selected-filters" aria-label="Selected photo filters">
+        {{ selectedFilterLabels().join(' - ') }}
+      </p>
+    }
+    <div class="photos-toolbar">
       <mat-slide-toggle
         [checked]="unassignedFilter()"
         (change)="onUnassignedChange($event.checked)"
@@ -134,6 +71,7 @@
         </mat-button-toggle-group>
         <button
           class="sort-dir-btn"
+          [attr.aria-label]="dateSortOrder() === 'asc' ? 'Oldest first' : 'Newest first'"
           (click)="toggleDateSort()"
           matTooltip="{{ dateSortOrder() === 'asc' ? 'Oldest first' : 'Newest first' }}"
         >
@@ -144,240 +82,347 @@
           ></i>
         </button>
       </div>
-
-      @if (hasActiveFilters()) {
-        <button mat-stroked-button (click)="clearFilters()" matTooltip="Clear all filters">
-          <mat-icon>filter_list_off</mat-icon>
-          Clear Filters
-        </button>
-      }
     </div>
   </div>
 
-  <div class="grid-container">
-    @if (loading()) {
-      <div class="loading-overlay">
-        <mat-spinner diameter="40"></mat-spinner>
-      </div>
-    }
+  <div class="photos-layout">
+    <div class="photos-content">
+      <div class="grid-container">
+        @if (loading()) {
+          <div class="loading-overlay">
+            <mat-spinner diameter="40"></mat-spinner>
+          </div>
+        }
 
-    @if (!loading() && filteredPhotos().length === 0) {
-      <div class="empty-state">
-        <mat-icon class="empty-icon">photo_library</mat-icon>
-        <p>No photos found.</p>
-      </div>
-    }
+        @if (!loading() && filteredPhotos().length === 0) {
+          <div class="empty-state">
+            <mat-icon class="empty-icon">photo_library</mat-icon>
+            <p>No photos found.</p>
+          </div>
+        }
 
-    <div class="masonry-grid" [class.hidden]="viewMode() !== 'masonry'">
-      @for (photo of filteredPhotos(); track photo.url) {
-        <div class="photo-card mat-elevation-z2">
-          <div
-            class="photo-image-wrapper"
-            (click)="openEditDialog(photo)"
-            (keydown.enter)="openEditDialog(photo)"
-            tabindex="0"
-            role="button"
-          >
-            <lib-image-loader
-              [src]="photo.url"
-              [alt]="photo.caption || 'Photo'"
-              [lazy]="true"
-              borderRadius="10px 10px 0 0"
-            ></lib-image-loader>
-
-            <!-- Source badges -->
-            <div class="source-badges">
-              @if (photo.in_cloudinary) {
-                <span class="badge cloud-badge">Cloud</span>
-              }
-            </div>
-
-            <!-- Actions overlay -->
-            <div
-              class="photo-actions"
-              (click)="$event.stopPropagation()"
-              (keydown.enter)="$event.stopPropagation()"
-              tabindex="-1"
-            >
-              <button
-                mat-icon-button
-                [matMenuTriggerFor]="photoMenu"
-                class="action-btn"
-                matTooltip="Actions"
+        <div class="masonry-grid" [class.hidden]="viewMode() !== 'masonry'">
+          @for (photo of filteredPhotos(); track photo.url) {
+            <div class="photo-card mat-elevation-z2">
+              <div
+                class="photo-image-wrapper"
+                (click)="openEditDialog(photo)"
+                (keydown.enter)="openEditDialog(photo)"
+                tabindex="0"
+                role="button"
               >
-                <mat-icon>more_vert</mat-icon>
-              </button>
-              <mat-menu #photoMenu="matMenu">
-                <button mat-menu-item (click)="openEditDialog(photo)">
-                  <mat-icon>edit</mat-icon>
-                  <span>Edit</span>
-                </button>
-                <button mat-menu-item (click)="deletePhoto(photo)" [disabled]="!photo.in_database">
-                  <mat-icon color="warn">delete</mat-icon>
-                  <span>Delete</span>
-                </button>
-              </mat-menu>
-            </div>
-          </div>
+                <lib-image-loader
+                  [src]="photo.url"
+                  [alt]="photo.caption || 'Photo'"
+                  [lazy]="true"
+                  borderRadius="10px 10px 0 0"
+                ></lib-image-loader>
 
-          <div class="photo-info">
-            @if (photo.caption) {
-              <p class="photo-caption">{{ photo.caption }}</p>
-            }
-
-            @if (
-              photo.city_name || photo.attraction_name || photo.country_name || photo.state_name
-            ) {
-              <div class="photo-entities-row">
-                @if (photo.city_name) {
-                  <div class="photo-entity">
-                    <mat-icon class="entity-icon">location_city</mat-icon>
-                    <span class="entity-name">{{ photo.city_name }}</span>
-                  </div>
-                }
-                @if (photo.attraction_name) {
-                  <div class="photo-entity">
-                    <mat-icon class="entity-icon">attractions</mat-icon>
-                    <span class="entity-name">{{ photo.attraction_name }}</span>
-                  </div>
-                }
-                @if (photo.country_name || photo.state_name) {
-                  <div class="photo-location">
-                    <mat-icon class="entity-icon">public</mat-icon>
-                    <span class="location-text">
-                      @if (photo.state_name && photo.country_name) {
-                        {{ photo.state_name }}, {{ photo.country_name }}
-                      } @else if (photo.state_name) {
-                        {{ photo.state_name }}
-                      } @else {
-                        {{ photo.country_name }}
-                      }
-                    </span>
-                  </div>
-                }
-              </div>
-            }
-
-            <span class="photo-date">{{ photo.created_date | date: 'mediumDate' }}</span>
-          </div>
-        </div>
-      }
-    </div>
-
-    <!-- Infinite scroll sentinel (masonry) -->
-    @if (viewMode() === 'masonry') {
-      <div #scrollSentinel class="scroll-sentinel"></div>
-      @if (loadingMore()) {
-        <div class="loading-more">
-          <mat-spinner diameter="28"></mat-spinner>
-          <span>Loading more photos...</span>
-        </div>
-      }
-      @if (!hasMore() && filteredPhotos().length > 0 && !loading()) {
-        <div class="end-of-list">
-          <span>All {{ total() }} photos loaded</span>
-        </div>
-      }
-    }
-
-    <!-- List view -->
-    @if (viewMode() === 'list') {
-      <div class="list-view">
-        @for (photo of filteredPhotos(); track photo.url) {
-          <div
-            class="list-item mat-elevation-z1"
-            (click)="openEditDialog(photo)"
-            (keydown.enter)="openEditDialog(photo)"
-            tabindex="0"
-            role="button"
-          >
-            <div class="list-item-thumb">
-              <lib-image-loader
-                [src]="photo.url"
-                [alt]="photo.caption || 'Photo'"
-                [lazy]="true"
-                borderRadius="8px"
-              ></lib-image-loader>
-            </div>
-            <div class="list-item-details">
-              <div class="list-item-header">
-                <span class="list-item-caption">{{ photo.caption || 'Untitled' }}</span>
-                <div class="list-item-badges">
+                <!-- Source badges -->
+                <div class="source-badges">
                   @if (photo.in_cloudinary) {
                     <span class="badge cloud-badge">Cloud</span>
                   }
                 </div>
+
+                <!-- Actions overlay -->
+                <div
+                  class="photo-actions"
+                  (click)="$event.stopPropagation()"
+                  (keydown.enter)="$event.stopPropagation()"
+                  tabindex="-1"
+                >
+                  <button
+                    mat-icon-button
+                    [matMenuTriggerFor]="photoMenu"
+                    class="action-btn"
+                    matTooltip="Actions"
+                  >
+                    <mat-icon>more_vert</mat-icon>
+                  </button>
+                  <mat-menu #photoMenu="matMenu">
+                    <button mat-menu-item (click)="openEditDialog(photo)">
+                      <mat-icon>edit</mat-icon>
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      mat-menu-item
+                      (click)="deletePhoto(photo)"
+                      [disabled]="!photo.in_database"
+                    >
+                      <mat-icon color="warn">delete</mat-icon>
+                      <span>Delete</span>
+                    </button>
+                  </mat-menu>
+                </div>
               </div>
-              <div class="list-item-meta">
-                @if (photo.city_name) {
-                  <div class="photo-entity">
-                    <mat-icon class="entity-icon">location_city</mat-icon>
-                    <span class="entity-name">{{ photo.city_name }}</span>
-                  </div>
+
+              <div class="photo-info">
+                @if (photo.caption) {
+                  <p class="photo-caption">{{ photo.caption }}</p>
                 }
-                @if (photo.attraction_name) {
-                  <div class="photo-entity">
-                    <mat-icon class="entity-icon">attractions</mat-icon>
-                    <span class="entity-name">{{ photo.attraction_name }}</span>
-                  </div>
-                }
-                @if (photo.country_name || photo.state_name) {
-                  <div class="photo-entity">
-                    <mat-icon class="entity-icon">public</mat-icon>
-                    <span class="entity-name">
-                      @if (photo.state_name && photo.country_name) {
-                        {{ photo.state_name }}, {{ photo.country_name }}
-                      } @else if (photo.state_name) {
-                        {{ photo.state_name }}
-                      } @else {
-                        {{ photo.country_name }}
-                      }
-                    </span>
-                  </div>
-                }
-                @if (photo.tags && photo.tags.length > 0) {
-                  <div class="photo-tags">
-                    @for (tag of photo.tags; track tag) {
-                      <mat-chip class="tag-chip">{{ tag }}</mat-chip>
+
+                @if (
+                  photo.city_name || photo.attraction_name || photo.country_name || photo.state_name
+                ) {
+                  <div class="photo-entities-row">
+                    @if (photo.city_name) {
+                      <div class="photo-entity">
+                        <mat-icon class="entity-icon">location_city</mat-icon>
+                        <span class="entity-name">{{ photo.city_name }}</span>
+                      </div>
+                    }
+                    @if (photo.attraction_name) {
+                      <div class="photo-entity">
+                        <mat-icon class="entity-icon">attractions</mat-icon>
+                        <span class="entity-name">{{ photo.attraction_name }}</span>
+                      </div>
+                    }
+                    @if (photo.country_name || photo.state_name) {
+                      <div class="photo-location">
+                        <mat-icon class="entity-icon">public</mat-icon>
+                        <span class="location-text">
+                          @if (photo.state_name && photo.country_name) {
+                            {{ photo.state_name }}, {{ photo.country_name }}
+                          } @else if (photo.state_name) {
+                            {{ photo.state_name }}
+                          } @else {
+                            {{ photo.country_name }}
+                          }
+                        </span>
+                      </div>
                     }
                   </div>
                 }
+
+                <span class="photo-date">{{ photo.created_date | date: 'mediumDate' }}</span>
               </div>
-              <span class="photo-date">{{ photo.created_date | date: 'mediumDate' }}</span>
             </div>
-            <div
-              class="list-item-actions"
-              (click)="$event.stopPropagation()"
-              (keydown.enter)="$event.stopPropagation()"
-              tabindex="-1"
-            >
-              <button mat-icon-button [matMenuTriggerFor]="listPhotoMenu" matTooltip="Actions">
-                <mat-icon>more_vert</mat-icon>
-              </button>
-              <mat-menu #listPhotoMenu="matMenu">
-                <button mat-menu-item (click)="openEditDialog(photo)">
-                  <mat-icon>edit</mat-icon>
-                  <span>Edit</span>
-                </button>
-                <button mat-menu-item (click)="deletePhoto(photo)" [disabled]="!photo.in_database">
-                  <mat-icon color="warn">delete</mat-icon>
-                  <span>Delete</span>
-                </button>
-              </mat-menu>
+          }
+        </div>
+
+        <!-- Infinite scroll sentinel (masonry) -->
+        @if (viewMode() === 'masonry') {
+          <div #scrollSentinel class="scroll-sentinel"></div>
+          @if (loadingMore()) {
+            <div class="loading-more">
+              <mat-spinner diameter="28"></mat-spinner>
+              <span>Loading more photos...</span>
             </div>
+          }
+          @if (!hasMore() && filteredPhotos().length > 0 && !loading()) {
+            <div class="end-of-list">
+              <span>All {{ total() }} photos loaded</span>
+            </div>
+          }
+        }
+
+        <!-- List view -->
+        @if (viewMode() === 'list') {
+          <div class="list-view">
+            @for (photo of filteredPhotos(); track photo.url) {
+              <div
+                class="list-item mat-elevation-z1"
+                (click)="openEditDialog(photo)"
+                (keydown.enter)="openEditDialog(photo)"
+                tabindex="0"
+                role="button"
+              >
+                <div class="list-item-thumb">
+                  <lib-image-loader
+                    [src]="photo.url"
+                    [alt]="photo.caption || 'Photo'"
+                    [lazy]="true"
+                    borderRadius="8px"
+                  ></lib-image-loader>
+                </div>
+                <div class="list-item-details">
+                  <div class="list-item-header">
+                    <span class="list-item-caption">{{ photo.caption || 'Untitled' }}</span>
+                    <div class="list-item-badges">
+                      @if (photo.in_cloudinary) {
+                        <span class="badge cloud-badge">Cloud</span>
+                      }
+                    </div>
+                  </div>
+                  <div class="list-item-meta">
+                    @if (photo.city_name) {
+                      <div class="photo-entity">
+                        <mat-icon class="entity-icon">location_city</mat-icon>
+                        <span class="entity-name">{{ photo.city_name }}</span>
+                      </div>
+                    }
+                    @if (photo.attraction_name) {
+                      <div class="photo-entity">
+                        <mat-icon class="entity-icon">attractions</mat-icon>
+                        <span class="entity-name">{{ photo.attraction_name }}</span>
+                      </div>
+                    }
+                    @if (photo.country_name || photo.state_name) {
+                      <div class="photo-entity">
+                        <mat-icon class="entity-icon">public</mat-icon>
+                        <span class="entity-name">
+                          @if (photo.state_name && photo.country_name) {
+                            {{ photo.state_name }}, {{ photo.country_name }}
+                          } @else if (photo.state_name) {
+                            {{ photo.state_name }}
+                          } @else {
+                            {{ photo.country_name }}
+                          }
+                        </span>
+                      </div>
+                    }
+                    @if (photo.tags && photo.tags.length > 0) {
+                      <div class="photo-tags">
+                        @for (tag of photo.tags; track tag) {
+                          <mat-chip class="tag-chip">{{ tag }}</mat-chip>
+                        }
+                      </div>
+                    }
+                  </div>
+                  <span class="photo-date">{{ photo.created_date | date: 'mediumDate' }}</span>
+                </div>
+                <div
+                  class="list-item-actions"
+                  (click)="$event.stopPropagation()"
+                  (keydown.enter)="$event.stopPropagation()"
+                  tabindex="-1"
+                >
+                  <button mat-icon-button [matMenuTriggerFor]="listPhotoMenu" matTooltip="Actions">
+                    <mat-icon>more_vert</mat-icon>
+                  </button>
+                  <mat-menu #listPhotoMenu="matMenu">
+                    <button mat-menu-item (click)="openEditDialog(photo)">
+                      <mat-icon>edit</mat-icon>
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      mat-menu-item
+                      (click)="deletePhoto(photo)"
+                      [disabled]="!photo.in_database"
+                    >
+                      <mat-icon color="warn">delete</mat-icon>
+                      <span>Delete</span>
+                    </button>
+                  </mat-menu>
+                </div>
+              </div>
+            }
           </div>
         }
       </div>
-    }
-  </div>
 
-  @if (viewMode() === 'list') {
-    <mat-paginator
-      [length]="total()"
-      [pageSize]="50"
-      [pageSizeOptions]="[25, 50, 100]"
-      (page)="onPageChange($event)"
-      showFirstLastButtons
-    ></mat-paginator>
-  }
+      @if (viewMode() === 'list') {
+        <mat-paginator
+          [length]="total()"
+          [pageSize]="50"
+          [pageSizeOptions]="[25, 50, 100]"
+          (page)="onPageChange($event)"
+          showFirstLastButtons
+        ></mat-paginator>
+      }
+    </div>
+    <details class="filters-panel" open>
+      <summary aria-label="Toggle filters panel" title="Toggle filters panel">
+        <mat-icon class="filter-icon">filter_list</mat-icon>
+        <span class="filters-title">Filters</span>
+        @if (hasActiveFilters()) {
+          <span class="active-filter-indicator" aria-label="Filters applied"></span>
+        }
+        <mat-icon class="collapse-icon">chevron_left</mat-icon>
+      </summary>
+      <div class="filters-bar">
+        <div class="filters-row">
+          <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+            <mat-label>Country</mat-label>
+            <mat-select
+              [value]="countryFilter()"
+              (selectionChange)="onCountryChange($event.value)"
+              [disabled]="unassignedFilter() || loading()"
+            >
+              <mat-option [value]="null">All</mat-option>
+              @for (country of countryOptions(); track country.id) {
+                <mat-option [value]="country.id">{{ country.name }}</mat-option>
+              }
+            </mat-select>
+            @if (loading()) {
+              <mat-spinner matSuffix diameter="18"></mat-spinner>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+            <mat-label>State</mat-label>
+            <mat-select
+              [value]="stateFilter()"
+              (selectionChange)="onStateChange($event.value)"
+              [disabled]="
+                unassignedFilter() ||
+                loadingStates() ||
+                loading() ||
+                (countryFilter() !== null && filteredStateOptions().length === 0)
+              "
+            >
+              <mat-option [value]="null">All</mat-option>
+              @for (state of filteredStateOptions(); track state.id) {
+                <mat-option [value]="state.id">{{ state.name }}</mat-option>
+              }
+            </mat-select>
+            @if (loadingStates()) {
+              <mat-spinner matSuffix diameter="18"></mat-spinner>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+            <mat-label>City</mat-label>
+            <mat-select
+              [value]="cityFilter()"
+              (selectionChange)="onCityChange($event.value)"
+              [disabled]="
+                unassignedFilter() ||
+                loadingCities() ||
+                ((countryFilter() !== null || stateFilter() !== null) &&
+                  filteredCityOptions().length === 0)
+              "
+            >
+              <mat-option [value]="null">All</mat-option>
+              @for (city of filteredCityOptions(); track city.id) {
+                <mat-option [value]="city.id">{{ city.name }}</mat-option>
+              }
+            </mat-select>
+            @if (loadingCities()) {
+              <mat-spinner matSuffix diameter="18"></mat-spinner>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="filter-field" subscriptSizing="dynamic">
+            <mat-label>Attraction</mat-label>
+            <mat-select
+              [value]="attractionFilter()"
+              (selectionChange)="onAttractionChange($event.value)"
+              [disabled]="
+                unassignedFilter() ||
+                loadingAttractions() ||
+                ((countryFilter() !== null || stateFilter() !== null) &&
+                  filteredAttractionOptions().length === 0)
+              "
+            >
+              <mat-option [value]="null">All</mat-option>
+              @for (attraction of filteredAttractionOptions(); track attraction.id) {
+                <mat-option [value]="attraction.id">{{ attraction.name }}</mat-option>
+              }
+            </mat-select>
+            @if (loadingAttractions()) {
+              <mat-spinner matSuffix diameter="18"></mat-spinner>
+            }
+          </mat-form-field>
+        </div>
+        @if (hasActiveFilters()) {
+          <button mat-stroked-button (click)="clearFilters()" matTooltip="Clear all filters">
+            <mat-icon>filter_list_off</mat-icon>
+            Reset
+          </button>
+        }
+      </div>
+    </details>
+  </div>
 </div>

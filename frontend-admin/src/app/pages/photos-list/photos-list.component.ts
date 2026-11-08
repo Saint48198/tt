@@ -30,7 +30,6 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { PhotosService } from '../../services/photos.service';
-import { CountriesService } from '../../services/countries.service';
 import { StatesService } from '../../services/states.service';
 import { CitiesService } from '../../services/cities.service';
 import { AttractionsService } from '../../services/attractions.service';
@@ -71,7 +70,6 @@ import { ImageLoaderComponent } from '@shared/components';
 })
 export class PhotosListComponent implements OnInit, AfterViewInit {
   private readonly photosService = inject(PhotosService);
-  private readonly countriesService = inject(CountriesService);
   private readonly statesService = inject(StatesService);
   private readonly citiesService = inject(CitiesService);
   private readonly attractionsService = inject(AttractionsService);
@@ -100,13 +98,64 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
 
   // Entity option lists
   countryOptions = signal<Array<{ id: number; name: string }>>([]);
-  stateOptions = signal<Array<{ id: number; name: string }>>([]);
-  cityOptions = signal<Array<{ id: number; name: string }>>([]);
-  attractionOptions = signal<Array<{ id: number; name: string }>>([]);
-  loadingCountries = signal(false);
+  stateIdsWithPhotos = signal<ReadonlySet<number>>(new Set());
+  stateOptions = signal<Array<{ id: number; name: string; country_id: number }>>([]);
+  cityOptions = signal<Array<{ id: number; name: string; country_id?: number; state_id?: number }>>(
+    []
+  );
+  attractionOptions = signal<
+    Array<{ id: number; name: string; country_id?: number; state_ids: number[] }>
+  >([]);
   loadingStates = signal(false);
   loadingCities = signal(false);
   loadingAttractions = signal(false);
+
+  filteredStateOptions = computed(() => {
+    const countryId = this.countryFilter();
+    const stateIds = this.stateIdsWithPhotos();
+    return this.stateOptions().filter(
+      (state) => stateIds.has(state.id) && (countryId === null || state.country_id === countryId)
+    );
+  });
+
+  filteredCityOptions = computed(() => {
+    const countryId = this.countryFilter();
+    const stateId = this.stateFilter();
+    return this.cityOptions().filter(
+      (city) =>
+        (countryId === null || city.country_id === countryId) &&
+        (stateId === null || city.state_id === stateId)
+    );
+  });
+
+  filteredAttractionOptions = computed(() => {
+    const countryId = this.countryFilter();
+    const stateId = this.stateFilter();
+    return this.attractionOptions().filter(
+      (attraction) =>
+        (countryId === null || attraction.country_id === countryId) &&
+        (stateId === null || attraction.state_ids.includes(stateId))
+    );
+  });
+
+  selectedFilterLabels = computed(() => {
+    const labels: string[] = [];
+    const entityFilters = [
+      { label: 'Country', id: this.countryFilter(), options: this.countryOptions() },
+      { label: 'State', id: this.stateFilter(), options: this.stateOptions() },
+      { label: 'City', id: this.cityFilter(), options: this.cityOptions() },
+      { label: 'Attraction', id: this.attractionFilter(), options: this.attractionOptions() },
+    ];
+
+    for (const filter of entityFilters) {
+      if (filter.id !== null) {
+        const name = filter.options.find((option) => option.id === filter.id)?.name;
+        labels.push(`${filter.label}: ${name ?? filter.id}`);
+      }
+    }
+
+    return labels;
+  });
 
   // Determine the active entity filter to pass to the API
   private get activeEntityType(): string | undefined {
@@ -266,6 +315,8 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
         next: (response) => {
           this.currentPage = targetPage;
           this.updateUrlParams();
+          this.countryOptions.set(response.countries);
+          this.stateIdsWithPhotos.set(new Set(response.stateIds));
           this.photos.set(response.photos);
           this.total.set(response.total);
           this.hasMore.set(response.photos.length < response.total);
@@ -299,6 +350,8 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          this.countryOptions.set(response.countries);
+          this.stateIdsWithPhotos.set(new Set(response.stateIds));
           this.photos.set(response.photos);
           this.total.set(response.total);
           this.hasMore.set(
@@ -333,6 +386,8 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          this.countryOptions.set(response.countries);
+          this.stateIdsWithPhotos.set(new Set(response.stateIds));
           this.currentPage = nextPage;
           this.updateUrlParams();
           this.photos.update((current) => [...current, ...response.photos]);
@@ -358,11 +413,36 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
 
   onCountryChange(id: number | null): void {
     this.countryFilter.set(id);
+    if (id !== null) {
+      if (!this.filteredStateOptions().some((state) => state.id === this.stateFilter())) {
+        this.stateFilter.set(null);
+      }
+      if (!this.filteredCityOptions().some((city) => city.id === this.cityFilter())) {
+        this.cityFilter.set(null);
+      }
+      if (
+        !this.filteredAttractionOptions().some(
+          (attraction) => attraction.id === this.attractionFilter()
+        )
+      ) {
+        this.attractionFilter.set(null);
+      }
+    }
     this.onFilterChange();
   }
 
   onStateChange(id: number | null): void {
     this.stateFilter.set(id);
+    if (!this.filteredCityOptions().some((city) => city.id === this.cityFilter())) {
+      this.cityFilter.set(null);
+    }
+    if (
+      !this.filteredAttractionOptions().some(
+        (attraction) => attraction.id === this.attractionFilter()
+      )
+    ) {
+      this.attractionFilter.set(null);
+    }
     this.onFilterChange();
   }
 
@@ -420,18 +500,6 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
   }
 
   private loadAllEntityOptions(): void {
-    this.loadingCountries.set(true);
-    this.countriesService
-      .getAllCountries()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (res) => {
-          this.countryOptions.set(res.countries.map((c) => ({ id: c.id, name: c.name })));
-          this.loadingCountries.set(false);
-        },
-        error: () => this.loadingCountries.set(false),
-      });
-
     this.loadingStates.set(true);
     this.statesService
       .getAllStates()
@@ -441,6 +509,7 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
           this.stateOptions.set(
             res.states.map((s) => ({
               id: s.id,
+              country_id: s.country_id,
               name: `${s.name}${s.country_name ? ' (' + s.country_name + ')' : ''}`,
             }))
           );
@@ -458,6 +527,8 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
           this.cityOptions.set(
             res.cities.map((c) => ({
               id: c.id,
+              country_id: c.country_id,
+              state_id: c.state_id,
               name: `${c.name}${c.country_name ? ' (' + c.country_name + ')' : ''}`,
             }))
           );
@@ -475,6 +546,12 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
           this.attractionOptions.set(
             res.attractions.map((a) => ({
               id: a.id,
+              country_id: a.country_id,
+              state_ids: a.states?.length
+                ? a.states.map((state) => state.id)
+                : a.state_id != null
+                  ? [a.state_id]
+                  : [],
               name: `${a.name}${a.country_name ? ' (' + a.country_name + ')' : ''}`,
             }))
           );

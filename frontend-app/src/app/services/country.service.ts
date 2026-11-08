@@ -11,9 +11,8 @@ export type { Country } from '@shared/types';
  * Maps DB country names to GeoJSON feature names where they differ.
  */
 const NAME_ALIASES: Record<string, string> = {
-  'United States': 'United States of America',
-  'South Korea': 'South Korea',
-  'Czech Republic': 'Czech Republic',
+  'united states': 'united states of america',
+  czechia: 'czech republic',
 };
 
 @Injectable({
@@ -24,6 +23,12 @@ export class CountryService {
   private readonly apiUrl = '/api/countries';
 
   private worldGeoJson: GeoJSON.FeatureCollection | null = null;
+
+  /** Use the same country name when matching outlines and their explore links. */
+  getMapCountryName(name: string): string {
+    const normalized = name.trim().toLowerCase();
+    return NAME_ALIASES[normalized] || normalized;
+  }
 
   /**
    * Get all visited countries for a specific user
@@ -49,21 +54,13 @@ export class CountryService {
           })
         );
 
-    // Build a set of names to match, including aliases
-    const nameSet = new Set<string>();
-    countryNames.forEach((name) => {
-      nameSet.add(name.toLowerCase());
-      const alias = NAME_ALIASES[name];
-      if (alias) {
-        nameSet.add(alias.toLowerCase());
-      }
-    });
+    const nameSet = new Set(countryNames.map((name) => this.getMapCountryName(name)));
 
     return source$.pipe(
       map((world) => ({
         type: 'FeatureCollection' as const,
         features: world.features.filter(
-          (f) => f.properties?.['name'] && nameSet.has(f.properties['name'].toLowerCase())
+          (f) => f.properties?.['name'] && nameSet.has(this.getMapCountryName(f.properties['name']))
         ),
       }))
     );

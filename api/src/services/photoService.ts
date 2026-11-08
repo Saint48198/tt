@@ -1440,7 +1440,12 @@ class PhotoService {
     entityId?: number;
     sortBy?: string;
     sortOrder?: string;
-  }): Promise<{ photos: any[]; total: number }> {
+  }): Promise<{
+    photos: any[];
+    total: number;
+    countries: Array<{ id: number; name: string }>;
+    stateIds: number[];
+  }> {
     const {
       page = 1,
       limit = 25,
@@ -1454,6 +1459,17 @@ class PhotoService {
 
     // All photos are now in the database — S3 is just storage, DB is the source of truth
     let photos = await this.getAllDbPhotos();
+    const countriesById = new Map<number, string>();
+    const stateIdsWithPhotos = new Set<number>();
+    for (const photo of photos) {
+      if (photo.state_id != null) stateIdsWithPhotos.add(photo.state_id);
+      if (photo.country_id != null && photo.country_name) {
+        countriesById.set(photo.country_id, photo.country_name);
+      }
+    }
+    const countries = Array.from(countriesById, ([id, name]) => ({ id, name })).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
 
     if (entityType === 'country') {
       photos = photos.filter((p) => (entityId ? p.country_id === entityId : p.country_id != null));
@@ -1522,7 +1538,7 @@ class PhotoService {
       in_cloudinary: false,
     }));
 
-    return { photos: result, total };
+    return { photos: result, total, countries, stateIds: [...stateIdsWithPhotos] };
   }
 
   public async removePhoto(request: RemovePhotoRequest): Promise<{ success: boolean }> {
