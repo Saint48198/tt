@@ -1,0 +1,221 @@
+import { provideHttpClient } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { MatDialog } from '@angular/material/dialog';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { AdminPhoto, AllPhotosResponse } from '@shared/types';
+import { of, Subject } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AttractionsService } from '../../services/attractions.service';
+import { CitiesService } from '../../services/cities.service';
+import { PhotosService } from '../../services/photos.service';
+import { StatesService } from '../../services/states.service';
+import { PhotosListComponent } from './photos-list.component';
+import { PhotoMasonryDirective } from './photo-masonry.directive';
+
+function photo(id: number): AdminPhoto {
+  return {
+    id,
+    url: `/photos/${id}.jpg`,
+    photo_id: String(id),
+    user_id: null,
+    created_at: '2025-01-01',
+    city_id: null,
+    city_name: null,
+    attraction_id: null,
+    attraction_name: null,
+    state_id: null,
+    state_name: null,
+    country_id: null,
+    country_name: null,
+    tags: [],
+    source: 'database',
+    in_database: true,
+    in_cloudinary: false,
+  };
+}
+
+function response(photos: AdminPhoto[], total = 101): AllPhotosResponse {
+  return { photos, total, countries: [], stateIds: [] };
+}
+
+describe('Photos list sorting and editing', () => {
+  const getAllPhotos = vi.fn<PhotosService['getAllPhotos']>();
+  const scrollIntoView = vi.fn();
+  let onIntersection: IntersectionObserverCallback;
+  let dialogClosed: Subject<{ updated: boolean }>;
+
+  beforeEach(() => {
+    getAllPhotos.mockReset();
+    scrollIntoView.mockClear();
+    dialogClosed = new Subject();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: IntersectionObserverCallback) {
+          onIntersection = callback;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+
+    TestBed.configureTestingModule({
+      imports: [PhotosListComponent],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              queryParamMap: convertToParamMap({ sortBy: 'updated_date', sortOrder: 'asc' }),
+            },
+          },
+        },
+        { provide: PhotosService, useValue: { getAllPhotos } },
+        { provide: StatesService, useValue: { getAllStates: () => of({ states: [] }) } },
+        { provide: CitiesService, useValue: { getAllCities: () => of({ cities: [] }) } },
+        {
+          provide: AttractionsService,
+          useValue: { getAllAttractions: () => of({ attractions: [] }) },
+        },
+      ],
+    });
+    TestBed.overrideComponent(PhotosListComponent, {
+      add: {
+        providers: [
+          { provide: MatDialog, useValue: { open: () => ({ afterClosed: () => dialogClosed }) } },
+        ],
+      },
+    });
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function enterSentinel(): void {
+    onIntersection(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      {} as IntersectionObserver
+    );
+  }
+
+  it('appends with the selected sort and discards a page still loading when the sort changes', () => {
+    const pending = new Subject<AllPhotosResponse>();
+    getAllPhotos
+      .mockReturnValueOnce(of(response([photo(1)])))
+      .mockReturnValueOnce(of(response([photo(2)])))
+      .mockReturnValueOnce(pending)
+      .mockReturnValueOnce(of(response([photo(3)])));
+
+    const fixture = TestBed.createComponent(PhotosListComponent);
+    fixture.detectChanges();
+    enterSentinel();
+    expect(getAllPhotos).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ page: 2, limit: 50, sortBy: 'updated_date', sortOrder: 'asc' })
+    );
+    expect(fixture.componentInstance.photos().map(({ id }) => id)).toEqual([1, 2]);
+
+    enterSentinel();
+    fixture.componentInstance.toggleDateSort();
+    pending.next(response([photo(4)]));
+
+    expect(fixture.componentInstance.photos().map(({ id }) => id)).toEqual([3]);
+    expect(fixture.componentInstance.loadingMore()).toBe(false);
+  });
+
+  it('refreshes every loaded page after an edit and highlights the photo at its new position', () => {
+    const edited = photo(2);
+    getAllPhotos
+      .mockReturnValueOnce(of(response([photo(1)])))
+      .mockReturnValueOnce(of(response([edited])))
+      .mockReturnValueOnce(of(response([edited, photo(1)])));
+    const fixture = TestBed.createComponent(PhotosListComponent);
+    fixture.detectChanges();
+    enterSentinel();
+    fixture.detectChanges();
+
+    fixture.componentInstance.openEditDialog(edited);
+    dialogClosed.next({ updated: true });
+
+    const gallery = fixture.nativeElement as HTMLElement;
+    const renderedPhoto = gallery.querySelector<HTMLElement>('.photo-card:last-child')!;
+    renderedPhoto.scrollIntoView = scrollIntoView;
+    fixture.detectChanges();
+
+    expect(getAllPhotos).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, limit: 100, sortBy: 'updated_date', sortOrder: 'asc' })
+    );
+    expect(fixture.componentInstance.photos().map(({ id }) => id)).toEqual([2, 1]);
+    expect(gallery.querySelector('.photo-card:first-child')).toBe(renderedPhoto);
+    expect(renderedPhoto.classList.contains('edited-photo')).toBe(true);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
+  it('packs cards of different heights and leaves existing cards in place when appending', () => {
+    getAllPhotos
+      .mockReturnValueOnce(of(response([photo(1), photo(2), photo(3)])))
+      .mockReturnValueOnce(of(response([photo(4)])));
+    const fixture = TestBed.createComponent(PhotosListComponent);
+    fixture.detectChanges();
+
+    const grid = fixture.debugElement.query(By.directive(PhotoMasonryDirective));
+    const host = grid.nativeElement as HTMLElement;
+    const masonry = grid.injector.get(PhotoMasonryDirective);
+    host.style.setProperty('--masonry-columns', '2');
+    host.style.columnGap = '16px';
+    Object.defineProperty(host, 'clientWidth', { value: 416 });
+    const cards = () => Array.from(host.querySelectorAll<HTMLElement>('.photo-card'));
+
+    [300, 100, 120].forEach((height, index) => {
+      Object.defineProperty(cards()[index], 'offsetHeight', { value: height });
+    });
+    masonry.layout();
+
+    const positions = cards().map((card) => card.style.transform);
+    expect(positions).toEqual([
+      'translate(0px, 0px)',
+      'translate(216px, 0px)',
+      'translate(216px, 116px)',
+    ]);
+
+    enterSentinel();
+    fixture.detectChanges();
+    Object.defineProperty(cards()[3], 'offsetHeight', { value: 110 });
+    masonry.layout();
+
+    expect(
+      cards()
+        .slice(0, 3)
+        .map((card) => card.style.transform)
+    ).toEqual(positions);
+    expect(cards()[3].style.transform).toBe('translate(216px, 252px)');
+    expect(host.style.height).toBe('362px');
+  });
+
+  it('keeps the current page size and sort when refreshing list view after an edit', () => {
+    const edited = photo(26);
+    getAllPhotos.mockReturnValue(of(response([edited])));
+    const fixture = TestBed.createComponent(PhotosListComponent);
+    fixture.detectChanges();
+    fixture.componentInstance.onViewModeChange('list');
+    fixture.componentInstance.onPageChange({ pageIndex: 1, pageSize: 25, length: 101 });
+    fixture.componentInstance.openEditDialog(edited);
+    dialogClosed.next({ updated: true });
+
+    expect(getAllPhotos).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2, limit: 25, sortBy: 'updated_date', sortOrder: 'asc' })
+    );
+    expect(fixture.componentInstance.listPageIndex()).toBe(1);
+  });
+});

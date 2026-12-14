@@ -217,25 +217,35 @@
   }
 }
 
-// CSS-columns masonry
 .masonry-grid {
-  column-count: 4;
-  column-gap: 1rem;
+  --masonry-columns: 4;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--masonry-columns), minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+
+  &.masonry-positioned > .photo-card {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc((100% - (var(--masonry-columns) - 1) * 1rem) / var(--masonry-columns));
+  }
 
   &.hidden {
     display: none;
   }
 
   @media (max-width: 1400px) {
-    column-count: 3;
+    --masonry-columns: 3;
   }
 
   @media (max-width: 1000px) {
-    column-count: 2;
+    --masonry-columns: 2;
   }
 
   @media (max-width: 600px) {
-    column-count: 1;
+    --masonry-columns: 1;
   }
 }
 
@@ -319,10 +329,12 @@
   }
 }
 
+.edited-photo {
+  outline: 2px solid var(--mat-sys-primary, #1976d2);
+}
+
 // Photo card
 .photo-card {
-  break-inside: avoid;
-  margin-bottom: 1rem;
   border-radius: 10px;
   overflow: hidden;
   background: #fff;

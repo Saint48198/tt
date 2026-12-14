@@ -1503,29 +1503,15 @@ class PhotoService {
     }
 
     const order = sortOrder === 'asc' ? 1 : -1;
-    if (sortBy === 'created_date') {
-      photos.sort((a, b) => {
-        const aDate = a.created_date ? new Date(a.created_date).getTime() : 0;
-        const bDate = b.created_date ? new Date(b.created_date).getTime() : 0;
-        return (aDate - bDate) * order;
-      });
-    } else if (sortBy === 'updated_date') {
-      photos.sort((a, b) => {
-        const aDate = a.updated_date ? new Date(a.updated_date).getTime() : 0;
-        const bDate = b.updated_date ? new Date(b.updated_date).getTime() : 0;
-        return (aDate - bDate) * order;
-      });
-    } else if (sortBy === 'created_at') {
-      photos.sort(
-        (a, b) => (new Date(a.created_at).getTime() - new Date(b.created_at).getTime()) * order
-      );
-    } else {
-      photos.sort(
-        (a, b) =>
-          (new Date(b.created_at).getTime() - new Date(a.created_at).getTime()) *
-          (sortOrder === 'asc' ? -1 : 1)
-      );
-    }
+    const field = sortBy === 'created_date' || sortBy === 'updated_date' ? sortBy : 'created_at';
+    const timestamp = (date: string | Date | null | undefined) =>
+      date ? new Date(date).getTime() || 0 : 0;
+    photos.sort(
+      (a, b) =>
+        (timestamp(a[field]) - timestamp(b[field])) * order ||
+        timestamp(b.created_at) - timestamp(a.created_at) ||
+        b.id - a.id
+    );
 
     const total = photos.length;
     const offset = (page - 1) * limit;

@@ -14,9 +14,9 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin, of } from 'rxjs';
+import { forkJoin, of, Subscription } from 'rxjs';
 import { filter, switchMap, catchError } from 'rxjs/operators';
-import { MatPaginatorModule, MatPaginator, PageEvent } from '@angular/material/paginator';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -44,6 +44,7 @@ import {
 } from '../../components/bulk-upload-dialog/bulk-upload-dialog.component';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
 import { ImageLoaderComponent } from '@shared/components';
+import { PhotoMasonryDirective } from './photo-masonry.directive';
 
 @Component({
   selector: 'app-photos-list',
@@ -63,6 +64,7 @@ import { ImageLoaderComponent } from '@shared/components';
     MatButtonToggleModule,
     MatSlideToggleModule,
     ImageLoaderComponent,
+    PhotoMasonryDirective,
     DecimalPipe,
   ],
   templateUrl: './photos-list.component.html',
@@ -79,6 +81,7 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   photos = signal<AdminPhoto[]>([]);
   total = signal(0);
@@ -189,10 +192,14 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
   // Infinite scroll state
   private currentPage = 1;
   private readonly pageSize = 50;
+  listPageSize = signal(this.pageSize);
+  listPageIndex = signal(0);
+  editedPhotoKey = signal<number | string | null>(null);
+  private photoRequest?: Subscription;
   hasMore = signal(true);
   private scrollObserver: IntersectionObserver | null = null;
 
-  @ViewChild(MatPaginator) paginator!: MatPaginator;
+  @ViewChild(PhotoMasonryDirective) private masonry?: PhotoMasonryDirective;
   @ViewChild('scrollSentinel') scrollSentinel!: ElementRef<HTMLDivElement>;
 
   ngOnInit(): void {
@@ -225,10 +232,10 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
     const pageParam = params.get('page');
     const initialPage = pageParam ? Math.max(1, parseInt(pageParam, 10) || 1) : 1;
 
-    if (initialPage > 1) {
+    if (initialPage > 1 && this.viewMode() === 'masonry') {
       this.loadPhotosUpToPage(initialPage);
     } else {
-      this.loadPhotos();
+      this.loadPhotos(initialPage);
     }
     this.loadAllEntityOptions();
   }
@@ -236,11 +243,6 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
   ngAfterViewInit(): void {
     this.setupScrollObserver();
     this.destroyRef.onDestroy(() => this.scrollObserver?.disconnect());
-
-    // Sync paginator with the initial page from URL
-    if (this.paginator && this.currentPage > 1) {
-      this.paginator.pageIndex = this.currentPage - 1;
-    }
   }
 
   private setupScrollObserver(): void {
@@ -295,49 +297,35 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
     });
   }
 
-  /** Load all pages from 1..targetPage to restore masonry scroll position */
-  private loadPhotosUpToPage(targetPage: number): void {
-    this.loading.set(true);
-    const limit = this.pageSize;
-
-    this.photosService
-      .getAllPhotos({
-        page: 1,
-        limit: limit * targetPage,
-        entityType: this.activeEntityType,
-        entityId: this.activeEntityId,
-        noTags: this.tagsFilter(),
-        sortBy: this.dateSortField(),
-        sortOrder: this.dateSortOrder(),
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (response) => {
-          this.currentPage = targetPage;
-          this.updateUrlParams();
-          this.countryOptions.set(response.countries);
-          this.stateIdsWithPhotos.set(new Set(response.stateIds));
-          this.photos.set(response.photos);
-          this.total.set(response.total);
-          this.hasMore.set(response.photos.length < response.total);
-          this.loading.set(false);
-        },
-        error: (err) => {
-          this.snackBar.open(err?.error?.message || 'Failed to load photos', 'Close', {
-            duration: 5000,
-            panelClass: 'error-snackbar',
-          });
-          this.loading.set(false);
-        },
-      });
+  private loadPhotosUpToPage(targetPage: number, editedPhoto?: AdminPhoto): void {
+    this.requestPhotos(1, this.pageSize * targetPage, targetPage, false, editedPhoto);
   }
 
-  loadPhotos(page = 1, limit = this.pageSize): void {
-    this.loading.set(true);
-    this.currentPage = page;
-    this.updateUrlParams();
+  loadPhotos(page = 1, limit = this.listPageSize()): void {
+    const pageSize = this.viewMode() === 'list' ? limit : this.pageSize;
+    this.requestPhotos(page, pageSize, page);
+  }
 
-    this.photosService
+  private loadMorePhotos(): void {
+    const nextPage = this.currentPage + 1;
+    this.requestPhotos(nextPage, this.pageSize, nextPage, true);
+  }
+
+  private requestPhotos(
+    page: number,
+    limit: number,
+    loadedPage: number,
+    append = false,
+    editedPhoto?: AdminPhoto
+  ): void {
+    this.photoRequest?.unsubscribe();
+    this.loading.set(!append);
+    this.loadingMore.set(append);
+    if (!append && !editedPhoto) {
+      this.editedPhotoKey.set(null);
+    }
+
+    this.photoRequest = this.photosService
       .getAllPhotos({
         page,
         limit,
@@ -352,62 +340,49 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
         next: (response) => {
           this.countryOptions.set(response.countries);
           this.stateIdsWithPhotos.set(new Set(response.stateIds));
-          this.photos.set(response.photos);
-          this.total.set(response.total);
-          this.hasMore.set(
-            response.photos.length >= this.pageSize && response.photos.length < response.total
+          this.currentPage = loadedPage;
+          this.listPageIndex.set(this.viewMode() === 'list' ? loadedPage - 1 : 0);
+          this.updateUrlParams();
+          this.photos.update((current) =>
+            append ? [...current, ...response.photos] : response.photos
           );
+          this.total.set(response.total);
+          this.hasMore.set(this.photos().length < response.total);
           this.loading.set(false);
+          this.loadingMore.set(false);
+          if (editedPhoto) {
+            this.revealEditedPhoto(editedPhoto);
+          }
         },
         error: (err) => {
-          this.snackBar.open(err?.error?.message || 'Failed to load photos', 'Close', {
-            duration: 5000,
-            panelClass: 'error-snackbar',
-          });
           this.loading.set(false);
+          this.loadingMore.set(false);
+          if (!append) {
+            this.snackBar.open(err?.error?.message || 'Failed to load photos', 'Close', {
+              duration: 5000,
+              panelClass: 'error-snackbar',
+            });
+          }
         },
       });
   }
 
-  private loadMorePhotos(): void {
-    this.loadingMore.set(true);
-    const nextPage = this.currentPage + 1;
-
-    this.photosService
-      .getAllPhotos({
-        page: nextPage,
-        limit: this.pageSize,
-        entityType: this.activeEntityType,
-        entityId: this.activeEntityId,
-        noTags: this.tagsFilter(),
-        sortBy: this.dateSortField(),
-        sortOrder: this.dateSortOrder(),
-      })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (response) => {
-          this.countryOptions.set(response.countries);
-          this.stateIdsWithPhotos.set(new Set(response.stateIds));
-          this.currentPage = nextPage;
-          this.updateUrlParams();
-          this.photos.update((current) => [...current, ...response.photos]);
-          this.total.set(response.total);
-          this.hasMore.set(
-            response.photos.length >= this.pageSize && this.photos().length < response.total
-          );
-          this.loadingMore.set(false);
-        },
-        error: () => {
-          this.loadingMore.set(false);
-        },
-      });
+  private revealEditedPhoto(photo: AdminPhoto): void {
+    this.editedPhotoKey.set(photo.id ?? photo.url);
+    afterNextRender(
+      () => {
+        this.masonry?.layout();
+        this.host.nativeElement
+          .querySelector<HTMLElement>(
+            this.viewMode() === 'masonry' ? '.photo-card.edited-photo' : '.list-item.edited-photo'
+          )
+          ?.scrollIntoView({ block: 'nearest' });
+      },
+      { injector: this.injector }
+    );
   }
 
   onFilterChange(): void {
-    this.currentPage = 1;
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
     this.loadPhotos();
   }
 
@@ -475,7 +450,8 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
 
   onViewModeChange(mode: 'masonry' | 'list'): void {
     this.viewMode.set(mode);
-    this.updateUrlParams();
+    this.loadPhotos();
+    this.setupScrollObserver();
   }
 
   clearFilters(): void {
@@ -562,6 +538,7 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
   }
 
   onPageChange(event: PageEvent): void {
+    this.listPageSize.set(event.pageSize);
     this.loadPhotos(event.pageIndex + 1, event.pageSize);
   }
 
@@ -637,7 +614,17 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((result: PhotoEditDialogResult | undefined) => {
         if (result?.updated) {
-          this.loadPhotos(this.currentPage);
+          if (this.viewMode() === 'masonry') {
+            this.loadPhotosUpToPage(this.currentPage, photo);
+          } else {
+            this.requestPhotos(
+              this.currentPage,
+              this.listPageSize(),
+              this.currentPage,
+              false,
+              photo
+            );
+          }
         }
       });
   }
