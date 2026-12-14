@@ -16,7 +16,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { forkJoin, of } from 'rxjs';
 import { switchMap, tap, catchError } from 'rxjs/operators';
-import { MapComponent, MapMarker } from '@shared/components';
+import { MapComponent, MapCoordinates, MapMarker } from '@shared/components';
+import { CoordinatePickerLinkComponent } from '../../components/coordinate-picker-link/coordinate-picker-link.component';
 import { PhotoGalleryComponent } from '../../components/photo-gallery/photo-gallery.component';
 import { AttractionsService } from '../../services/attractions.service';
 import { CountriesService } from '../../services/countries.service';
@@ -53,6 +54,7 @@ const MONTH_YEAR_FORMATS = {
     MatTooltipModule,
     MatDialogModule,
     MapComponent,
+    CoordinatePickerLinkComponent,
     PhotoGalleryComponent,
   ],
   templateUrl: './attraction-edit.component.html',
@@ -303,6 +305,11 @@ export class AttractionEditComponent implements OnInit {
     }
     this.hasCoordinates.set(false);
     this.mapMarkers.set([]);
+  }
+
+  updateCoordinates(coordinates: MapCoordinates): void {
+    this.form.patchValue(coordinates);
+    this.form.markAsDirty();
   }
 
   lookupCoordinates(): void {

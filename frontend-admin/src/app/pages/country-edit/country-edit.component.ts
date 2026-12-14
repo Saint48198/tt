@@ -14,8 +14,9 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatSelectModule } from '@angular/material/select';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { MapComponent, MapMarker } from '@shared/components';
+import { MapComponent, MapCoordinates, MapMarker } from '@shared/components';
 import { HasUnsavedChanges } from '@shared/services';
+import { CoordinatePickerLinkComponent } from '../../components/coordinate-picker-link/coordinate-picker-link.component';
 import { WorldRegion, WorldSubRegion } from '@shared/types';
 import { CountriesService } from '../../services/countries.service';
 import { GeocodeService } from '../../services/geocode.service';
@@ -50,6 +51,7 @@ const MONTH_YEAR_FORMATS = {
     MatSelectModule,
     MatDialogModule,
     MapComponent,
+    CoordinatePickerLinkComponent,
   ],
   templateUrl: './country-edit.component.html',
   styleUrl: './country-edit.component.scss',
@@ -289,6 +291,11 @@ export class CountryEditComponent implements OnInit, HasUnsavedChanges {
         this.saving.set(false);
       },
     });
+  }
+
+  updateCoordinates(coordinates: MapCoordinates): void {
+    this.form.patchValue(coordinates);
+    this.form.markAsDirty();
   }
 
   lookupCoordinates(): void {

@@ -58,17 +58,17 @@
 .form-row-with-action {
   display: flex;
   align-items: flex-start;
+  flex-wrap: wrap;
   gap: 0.75rem;
-  margin-bottom: 0.5rem;
 
   .form-row {
-    flex: 1;
+    flex: 1 1 20rem;
+    min-width: 0;
     margin-bottom: 0;
   }
 }
 
 .geocode-btn {
-  margin-top: 0.35rem;
   white-space: nowrap;
   height: 56px;
 

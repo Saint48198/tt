@@ -81,7 +81,7 @@
 
       <div class="form-row-with-action">
         <div class="form-row two-col">
-          <mat-form-field appearance="outline" class="form-field">
+          <mat-form-field appearance="outline" class="form-field" subscriptSizing="dynamic">
             <mat-label>Latitude</mat-label>
             <input matInput type="number" formControlName="lat" placeholder="e.g. 37.0902" />
             @if (form.get('lat')?.hasError('required') && form.get('lat')?.touched) {
@@ -89,7 +89,7 @@
             }
           </mat-form-field>
 
-          <mat-form-field appearance="outline" class="form-field">
+          <mat-form-field appearance="outline" class="form-field" subscriptSizing="dynamic">
             <mat-label>Longitude</mat-label>
             <input matInput type="number" formControlName="lng" placeholder="e.g. -95.7129" />
             @if (form.get('lng')?.hasError('required') && form.get('lng')?.touched) {
@@ -111,6 +111,13 @@
           }
           Lookup
         </button>
+      </div>
+      <div class="form-row">
+        <app-coordinate-picker-link
+          [center]="hasCoordinates() ? mapCenter() : null"
+          [disabled]="geocoding() || saving()"
+          (coordinatesChange)="updateCoordinates($event)"
+        />
       </div>
 
       <div class="form-row two-col">
