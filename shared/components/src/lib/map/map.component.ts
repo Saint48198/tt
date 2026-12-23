@@ -19,6 +19,7 @@ export interface MapMarker {
   lng: number;
   title?: string;
   popup?: string;
+  onClick?: () => void;
   icon?: L.Icon | L.DivIcon;
 }
 
@@ -210,6 +211,10 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
 
       if (markerData.popup) {
         marker.bindPopup(markerData.popup);
+      }
+
+      if (markerData.onClick) {
+        marker.on('click', markerData.onClick);
       }
 
       markers.push(marker);

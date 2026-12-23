@@ -94,7 +94,7 @@ export class ExploreService {
   }
 
   getAttractions(countryId: number): Observable<ExploreAttraction[]> {
-    const params = new HttpParams().set('country_id', countryId.toString()).set('limit', '100');
+    const params = new HttpParams().set('country_id', countryId.toString()).set('all', 'true');
 
     return this.http
       .get<{ attractions: ExploreAttraction[] }>('/api/attractions', { params })

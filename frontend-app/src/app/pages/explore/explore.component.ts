@@ -254,18 +254,36 @@ export class ExploreComponent implements OnInit, OnDestroy {
     return params;
   });
 
-  /** Map markers for the country page — show cities as pins when on states or cities level */
+  /** Show city or attraction locations on their respective list maps. */
   countryMapMarkers = computed<MapMarker[]>(() => {
     const lvl = this.level();
+    if (lvl === 'attractions') {
+      return this.attractions()
+        .filter(
+          (a) =>
+            Number.isFinite(a.lat) &&
+            Number.isFinite(a.lng) &&
+            Math.abs(a.lat) <= 90 &&
+            Math.abs(a.lng) <= 180
+        )
+        .map((a) => {
+          const name = a.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          return { lat: a.lat, lng: a.lng, title: name, onClick: () => this.onAttractionClick(a) };
+        });
+    }
     if (lvl === 'cities') {
       return this.cities()
-        .filter((c) => c.lat && c.lng)
-        .map((c) => ({
-          lat: c.lat,
-          lng: c.lng,
-          title: c.name,
-          popup: `<strong>${c.name}</strong>`,
-        }));
+        .filter(
+          (c) =>
+            Number.isFinite(c.lat) &&
+            Number.isFinite(c.lng) &&
+            Math.abs(c.lat) <= 90 &&
+            Math.abs(c.lng) <= 180
+        )
+        .map((c) => {
+          const name = c.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          return { lat: c.lat, lng: c.lng, title: name, onClick: () => this.onCityClick(c) };
+        });
     }
     return [];
   });
@@ -281,6 +299,11 @@ export class ExploreComponent implements OnInit, OnDestroy {
   });
 
   countryMapFitBounds(): boolean {
+    if (this.level() === 'attractions') {
+      const markers = this.countryMapMarkers();
+      const first = markers[0];
+      return markers.some((marker) => marker.lat !== first.lat || marker.lng !== first.lng);
+    }
     if (this.isUnitedStates() && !this.selectedState()) return false;
     return (
       this.level() === 'states' ||
@@ -291,6 +314,11 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
   /** Map center — when a state is selected, center on its cities; otherwise use country center */
   countryMapCenter = computed<[number, number]>(() => {
+    if (this.level() === 'attractions') {
+      const marker = this.countryMapMarkers()[0];
+      if (marker) return [marker.lat, marker.lng];
+    }
+
     // When viewing cities within a state, center on those cities
     if (this.level() === 'cities' && this.selectedState()) {
       const stateCities = this.cities().filter((c) => c.lat && c.lng);
