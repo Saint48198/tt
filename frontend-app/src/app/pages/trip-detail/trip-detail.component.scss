@@ -4,9 +4,9 @@
 }
 
 .trip-detail-page {
-  max-width: 800px;
+  max-width: var(--app-detail-width);
   margin: 0 auto;
-  padding: 2rem 1.5rem 4rem;
+  padding: 2rem var(--app-page-gutter) 4rem;
 }
 
 // Back button

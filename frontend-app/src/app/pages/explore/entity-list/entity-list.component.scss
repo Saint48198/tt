@@ -4,9 +4,9 @@
 
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   grid-auto-rows: auto;
-  align-items: start;
+  align-items: stretch;
   gap: 1rem;
 }
 
@@ -44,8 +44,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f1f5f9;
-  border-radius: 10px;
+  background: #dbeafe;
+  color: #1e40af;
+  border-radius: 4px;
 }
 
 .card-content {
@@ -157,19 +158,28 @@
   letter-spacing: 0.5px;
 }
 
+.card-icon.icon-unesco,
 .tag-unesco {
   background: #fef3c7;
   color: #92400e;
 }
 
+.card-icon.icon-mountain,
 .tag-national-park {
   background: #d1fae5;
   color: #065f46;
 }
 
+.card-icon.icon-tree,
 .tag-state-park {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: #ecfccb;
+  color: #365314;
+}
+
+.card-icon.icon-building,
+.tag-landmark {
+  background: #fee2e2;
+  color: #991b1b;
 }
 
 .empty-state {

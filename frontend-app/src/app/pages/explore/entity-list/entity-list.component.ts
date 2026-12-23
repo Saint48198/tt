@@ -6,7 +6,7 @@ export interface EntityListItem {
   badge?: string;
   subtitle?: string;
   lastVisited?: string;
-  icon: 'pin' | 'capitol' | 'skyline' | 'unesco' | 'tree' | 'park' | 'castle';
+  icon: 'pin' | 'capitol' | 'skyline' | 'unesco' | 'tree' | 'mountain' | 'building' | 'globe';
   tags?: { id: number; name: string; slug: string }[];
 }
 

@@ -32,10 +32,12 @@ import {
   ExploreAttraction,
 } from '../../services/explore.service';
 import { PhotoService } from '../../services/photo.service';
+import { attractionMarkerColor } from './attraction-marker-color';
 import { EntityDetailComponent } from './entity-detail/entity-detail.component';
 import { EntityListComponent, EntityListItem } from './entity-list/entity-list.component';
 
 type ExploreLevel = 'countries' | 'states' | 'cities' | 'city' | 'attractions' | 'attraction';
+type AttractionFilter = NonNullable<MapMarker['color']> | 'blue';
 
 interface BreadcrumbItem {
   label: string;
@@ -153,18 +155,52 @@ export class ExploreComponent implements OnInit, OnDestroy {
     const sortBy = this.stateSortBy();
     const direction = this.stateSortDirection() === 'asc' ? 1 : -1;
     const visitedDirection = this.stateVisitedSortDirection() === 'asc' ? 1 : -1;
-    return [...this.states()].sort((a, b) => {
-      if (sortBy === 'name') return direction * a.name.localeCompare(b.name);
-      const aDate = Date.parse(a.last_visited || '');
-      const bDate = Date.parse(b.last_visited || '');
-      if (!Number.isFinite(aDate) && !Number.isFinite(bDate)) return a.name.localeCompare(b.name);
-      if (!Number.isFinite(aDate)) return 1;
-      if (!Number.isFinite(bDate)) return -1;
-      return visitedDirection * (aDate - bDate) || a.name.localeCompare(b.name);
-    });
+    return this.states()
+      .filter((state) => !!state.last_visited)
+      .sort((a, b) => {
+        if (sortBy === 'name') return direction * a.name.localeCompare(b.name);
+        const aDate = Date.parse(a.last_visited || '');
+        const bDate = Date.parse(b.last_visited || '');
+        if (!Number.isFinite(aDate) && !Number.isFinite(bDate)) return a.name.localeCompare(b.name);
+        if (!Number.isFinite(aDate)) return 1;
+        if (!Number.isFinite(bDate)) return -1;
+        return visitedDirection * (aDate - bDate) || a.name.localeCompare(b.name);
+      });
   });
   cities = signal<ExploreCity[]>([]);
+  visitedCities = computed(() => this.cities().filter((city) => !!city.last_visited));
   attractions = signal<ExploreAttraction[]>([]);
+  attractionFilters = signal<AttractionFilter[]>([]);
+  filteredAttractions = computed(() => {
+    const visited = this.attractions().filter((attraction) => !!attraction.last_visited);
+    const filters = this.attractionFilters();
+    return filters.length
+      ? visited.filter((attraction) =>
+          filters.includes(attractionMarkerColor(attraction) ?? 'blue')
+        )
+      : visited;
+  });
+
+  entityTotal = computed(() => {
+    switch (this.level()) {
+      case 'countries':
+        return this.filteredCountries().length;
+      case 'states':
+        return this.sortedStates().length;
+      case 'cities':
+        return this.visitedCities().length;
+      case 'attractions':
+        return this.filteredAttractions().length;
+      default:
+        return null;
+    }
+  });
+
+  toggleAttractionFilter(filter: AttractionFilter): void {
+    this.attractionFilters.update((active) =>
+      active.includes(filter) ? active.filter((value) => value !== filter) : [...active, filter]
+    );
+  }
 
   // --- EntityListItem mappings ---
   countryItems = computed<EntityListItem[]>(() =>
@@ -192,7 +228,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   );
 
   cityItems = computed<EntityListItem[]>(() =>
-    this.cities().map((c) => ({
+    this.visitedCities().map((c) => ({
       id: c.id,
       name: c.name,
       subtitle: c.state_name,
@@ -202,7 +238,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   );
 
   attractionItems = computed<EntityListItem[]>(() =>
-    this.attractions().map((a) => ({
+    this.filteredAttractions().map((a) => ({
       id: a.id,
       name: a.name,
       icon: this.getAttractionIcon(a),
@@ -238,6 +274,14 @@ export class ExploreComponent implements OnInit, OnDestroy {
   ];
 
   private baseUrl = computed(() => `/${this.username()}/explore`);
+  private attractionListUrl = computed(() => {
+    const country = this.selectedCountry();
+    const state = this.selectedState();
+    const countryAbbr = country?.abbreviation || country?.name || '';
+    const segments = [this.baseUrl(), countryAbbr];
+    if (state) segments.push(state.abbr || state.name);
+    return [...segments, 'attractions'].join('/');
+  });
   photoMapLink = computed(() => `/${this.username()}/explore/photo-map`);
 
   /** Query params to filter photo map by selected country/state */
@@ -258,7 +302,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   countryMapMarkers = computed<MapMarker[]>(() => {
     const lvl = this.level();
     if (lvl === 'attractions') {
-      return this.attractions()
+      return this.filteredAttractions()
         .filter(
           (a) =>
             Number.isFinite(a.lat) &&
@@ -268,11 +312,17 @@ export class ExploreComponent implements OnInit, OnDestroy {
         )
         .map((a) => {
           const name = a.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-          return { lat: a.lat, lng: a.lng, title: name, onClick: () => this.onAttractionClick(a) };
+          return {
+            lat: a.lat,
+            lng: a.lng,
+            title: name,
+            color: attractionMarkerColor(a),
+            onClick: () => this.onAttractionClick(a),
+          };
         });
     }
     if (lvl === 'cities') {
-      return this.cities()
+      return this.visitedCities()
         .filter(
           (c) =>
             Number.isFinite(c.lat) &&
@@ -302,7 +352,10 @@ export class ExploreComponent implements OnInit, OnDestroy {
     if (this.level() === 'attractions') {
       const markers = this.countryMapMarkers();
       const first = markers[0];
-      return markers.some((marker) => marker.lat !== first.lat || marker.lng !== first.lng);
+      return (
+        markers.some((marker) => marker.lat !== first.lat || marker.lng !== first.lng) ||
+        (markers.length === 0 && !!this.selectedState() && this.countryMapOverlays.length > 0)
+      );
     }
     if (this.isUnitedStates() && !this.selectedState()) return false;
     return (
@@ -320,8 +373,8 @@ export class ExploreComponent implements OnInit, OnDestroy {
     }
 
     // When viewing cities within a state, center on those cities
-    if (this.level() === 'cities' && this.selectedState()) {
-      const stateCities = this.cities().filter((c) => c.lat && c.lng);
+    if ((this.level() === 'cities' || this.level() === 'attractions') && this.selectedState()) {
+      const stateCities = this.visitedCities().filter((c) => c.lat && c.lng);
       if (stateCities.length > 0) {
         const avgLat = stateCities.reduce((sum, c) => sum + c.lat, 0) / stateCities.length;
         const avgLng = stateCities.reduce((sum, c) => sum + c.lng, 0) / stateCities.length;
@@ -377,10 +430,9 @@ export class ExploreComponent implements OnInit, OnDestroy {
       });
     }
     if ((lvl === 'attractions' || lvl === 'attraction') && country) {
-      const countryAbbr = country.abbreviation || country.name;
       crumbs.push({
         label: 'Attractions',
-        url: `${this.baseUrl()}/${countryAbbr}/attractions`,
+        url: this.attractionListUrl(),
       });
     }
     const city = this.selectedCity();
@@ -397,10 +449,9 @@ export class ExploreComponent implements OnInit, OnDestroy {
     }
     const attraction = this.selectedAttraction();
     if (lvl === 'attraction' && attraction && country) {
-      const countryAbbr = country.abbreviation || country.name;
       crumbs.push({
         label: attraction.name,
-        url: `${this.baseUrl()}/${countryAbbr}/attractions/${this.toSlug(attraction.name)}`,
+        url: `${this.attractionListUrl()}/${this.toSlug(attraction.name)}`,
       });
     }
     return crumbs;
@@ -419,7 +470,9 @@ export class ExploreComponent implements OnInit, OnDestroy {
       case 'cities':
         return state ? `${state.name}, ${country?.name ?? ''}` : `${country?.name ?? ''}`;
       case 'attractions':
-        return `${country?.name ?? ''} — Attractions`;
+        return state
+          ? `${state.name}, ${country?.name ?? ''} — Attractions`
+          : `${country?.name ?? ''} — Attractions`;
       case 'city':
         return this.selectedCity()?.name ?? 'City';
       case 'attraction':
@@ -484,6 +537,8 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
           if (segments.length >= 2 && segments[1].toLowerCase() === 'attractions') {
             return this.loadAttractionsForUrl$(country, segments[2]);
+          } else if (segments[2]?.toLowerCase() === 'attractions') {
+            return this.loadStatesForUrl$(country, segments[1], segments[3], true);
           } else if (segments.length >= 3) {
             return this.loadStatesForUrl$(country, segments[1], segments[2]);
           } else if (segments.length >= 2) {
@@ -606,7 +661,8 @@ export class ExploreComponent implements OnInit, OnDestroy {
   private loadStatesForUrl$(
     country: ExploreCountry,
     stateAbbr: string,
-    cityName?: string
+    entityName?: string,
+    showAttractions = false
   ): Observable<void> {
     this.countryMapOverlays = [];
 
@@ -624,11 +680,14 @@ export class ExploreComponent implements OnInit, OnDestroy {
           this.selectedState.set(state);
           // Filter overlays to only show the selected state
           this.filterOverlaysToState(state);
+          if (showAttractions) {
+            return this.loadAttractionsForUrl$(country, entityName);
+          }
           return this.exploreService.getCities(state.country_id, state.id).pipe(
             switchMap((cities) => {
               this.cities.set(cities);
-              if (cityName) {
-                const city = cities.find((c) => this.matchesSlug(c.name, cityName));
+              if (entityName) {
+                const city = cities.find((c) => this.matchesSlug(c.name, entityName));
                 if (city) {
                   return this.loadCityDetail$(city);
                 }
@@ -639,7 +698,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
           );
         }
         // No matching state — treat the segment as a city name instead
-        if (!cityName) {
+        if (!showAttractions && !entityName) {
           return this.loadCitiesAndFindCity$(country.id, stateAbbr);
         }
         this.level.set('states');
@@ -671,7 +730,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
     country: ExploreCountry,
     attractionName?: string
   ): Observable<void> {
-    return this.exploreService.getAttractions(country.id).pipe(
+    return this.exploreService.getAttractions(country.id, this.selectedState()?.id).pipe(
       switchMap((attractions) => {
         this.attractions.set(attractions);
         if (attractionName) {
@@ -767,20 +826,20 @@ export class ExploreComponent implements OnInit, OnDestroy {
       .subscribe();
   }
 
+  onViewCities(): void {
+    const state = this.selectedState();
+    if (state) this.onStateClick(state);
+  }
+
   onViewAttractions(): void {
     const country = this.selectedCountry();
     if (!country) return;
-    const countryAbbr = country.abbreviation || country.name;
-    this.updateUrl(`${this.baseUrl()}/${countryAbbr}/attractions`);
+    this.attractionFilters.set([]);
+    this.updateUrl(this.attractionListUrl());
 
     this.loading.set(true);
-    this.exploreService
-      .getAttractions(country.id)
+    this.loadAttractionsForUrl$(country)
       .pipe(
-        tap((attractions) => {
-          this.attractions.set(attractions);
-          this.level.set('attractions');
-        }),
         takeUntil(this.destroy$),
         finalize(() => this.loading.set(false))
       )
@@ -812,9 +871,8 @@ export class ExploreComponent implements OnInit, OnDestroy {
   onAttractionClick(attraction: ExploreAttraction): void {
     const country = this.selectedCountry();
     if (!country) return;
-    const countryAbbr = country.abbreviation || country.name;
     const attractionSlug = this.toSlug(attraction.name);
-    this.updateUrl(`${this.baseUrl()}/${countryAbbr}/attractions/${attractionSlug}`);
+    this.updateUrl(`${this.attractionListUrl()}/${attractionSlug}`);
 
     this.loading.set(true);
     this.loadAttractionDetail$(attraction)
@@ -850,14 +908,19 @@ export class ExploreComponent implements OnInit, OnDestroy {
       } else {
         this.level.set('cities');
       }
-    } else if (segments.length === 2 && segments[1].toLowerCase() === 'attractions') {
+    } else if (crumb.url === this.attractionListUrl()) {
       // Back to attractions list
       this.detailService.reset();
       this.level.set('attractions');
     } else if (segments.length === 2) {
       // Back to state's cities list
       this.detailService.reset();
-      this.level.set('cities');
+      const state = this.selectedState();
+      if (state && (this.level() === 'attractions' || this.level() === 'attraction')) {
+        this.onStateClick(state);
+      } else {
+        this.level.set('cities');
+      }
     }
   }
 
@@ -868,7 +931,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
     if (lvl === 'attraction') {
       this.detailService.reset();
-      this.updateUrl(`${this.baseUrl()}/${countryAbbr}/attractions`);
+      this.updateUrl(this.attractionListUrl());
       this.level.set('attractions');
     } else if (lvl === 'city') {
       this.detailService.reset();
@@ -881,6 +944,11 @@ export class ExploreComponent implements OnInit, OnDestroy {
       }
       this.level.set('cities');
     } else if (lvl === 'attractions') {
+      const state = this.selectedState();
+      if (state) {
+        this.onStateClick(state);
+        return;
+      }
       this.updateUrl(`${this.baseUrl()}/${countryAbbr}`);
       if (this.states().length > 0) {
         this.level.set('states');
@@ -932,15 +1000,19 @@ export class ExploreComponent implements OnInit, OnDestroy {
     });
   }
 
-  hasType(attraction: ExploreAttraction, slug: string): boolean {
-    return attraction.types?.some((t) => t.slug === slug) ?? false;
-  }
-
   private getAttractionIcon(attraction: ExploreAttraction): EntityListItem['icon'] {
-    if (this.hasType(attraction, 'unesco')) return 'unesco';
-    if (this.hasType(attraction, 'national-park')) return 'tree';
-    if (this.hasType(attraction, 'state-park')) return 'park';
-    return 'castle';
+    switch (attractionMarkerColor(attraction)) {
+      case 'gold':
+        return 'unesco';
+      case 'green':
+        return 'mountain';
+      case 'light-green':
+        return 'tree';
+      case 'red':
+        return 'building';
+      default:
+        return 'globe';
+    }
   }
 
   // --- Entity list card click handlers ---

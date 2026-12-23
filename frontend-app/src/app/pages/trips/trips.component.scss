@@ -4,9 +4,9 @@
 }
 
 .trips-page {
-  max-width: 900px;
+  max-width: var(--app-page-width);
   margin: 0 auto;
-  padding: 2rem 1.5rem 4rem;
+  padding: 2rem var(--app-page-gutter) 4rem;
 }
 
 // Header
@@ -155,7 +155,7 @@
 // Trip Grid
 .trip-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
   gap: 1rem;
 }
 
@@ -267,12 +267,6 @@
 }
 
 // Responsive
-@media (min-width: 640px) {
-  .trip-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
 @media (max-width: 600px) {
   .trips-page {
     padding: 1.5rem 1rem 3rem;

@@ -82,7 +82,7 @@ export class ExploreService {
   }
 
   getCities(countryId: number, stateId?: number): Observable<ExploreCity[]> {
-    let params = new HttpParams().set('country_id', countryId.toString()).set('limit', '100');
+    let params = new HttpParams().set('country_id', countryId.toString()).set('all', 'true');
 
     if (stateId !== undefined) {
       params = params.set('state_id', stateId.toString());
@@ -93,12 +93,27 @@ export class ExploreService {
       .pipe(map((res) => res.cities));
   }
 
-  getAttractions(countryId: number): Observable<ExploreAttraction[]> {
-    const params = new HttpParams().set('country_id', countryId.toString()).set('all', 'true');
+  getAttractions(countryId: number, stateId?: number): Observable<ExploreAttraction[]> {
+    let params = new HttpParams().set('country_id', countryId.toString()).set('all', 'true');
+    if (stateId !== undefined) {
+      params = params.set('state_id', stateId.toString());
+    }
 
+    // The API includes country-wide attractions in state searches. Explore's state view
+    // only displays attractions explicitly assigned to that state.
     return this.http
       .get<{ attractions: ExploreAttraction[] }>('/api/attractions', { params })
-      .pipe(map((res) => res.attractions));
+      .pipe(
+        map((res) =>
+          stateId === undefined
+            ? res.attractions
+            : res.attractions.filter((attraction) =>
+                attraction.states?.length
+                  ? attraction.states.some((state) => state.id === stateId)
+                  : attraction.state_id === stateId
+              )
+        )
+      );
   }
 
   getCityById(cityId: number): Observable<ExploreCity> {

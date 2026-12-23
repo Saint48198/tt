@@ -1,13 +1,28 @@
+:host {
+  --app-page-width: 1440px;
+  --app-detail-width: 1120px;
+  --app-page-gutter: clamp(1rem, 2.5vw, 2.5rem);
+  --app-nav-gap: clamp(0.75rem, 1.5vw, 1.5rem);
+  --app-user-name-width: clamp(4rem, 10vw, 9rem);
+
+  @media (min-width: 768px) {
+    --app-compact-nav-display: flex;
+  }
+}
+
 .app-shell {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
 
 .app-main {
   flex: 1;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  min-width: 0;
   background: #f9fafb;
   overflow: auto;
 }
@@ -15,6 +30,7 @@
 /* Ensure routed components fill available space */
 .app-main > *:not(router-outlet) {
   flex: 1;
+  min-width: 0;
   display: block;
 }
 

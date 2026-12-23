@@ -1,6 +1,7 @@
 import { Component, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MapComponent, MapMarker, PhotoGridComponent } from '@shared/components';
+import { attractionMarkerColor } from '../attraction-marker-color';
 import { ExploreDetailService } from '../../../services/explore.service';
 
 @Component({
@@ -21,7 +22,16 @@ export class EntityDetailComponent {
   get mapMarkers(): MapMarker[] {
     const e = this.detail.entity();
     if (!e) return [];
-    return [{ lat: e.lat, lng: e.lng, title: e.name, popup: `<strong>${e.name}</strong>` }];
+    const attraction = this.detail.attraction();
+    return [
+      {
+        lat: e.lat,
+        lng: e.lng,
+        title: e.name,
+        popup: `<strong>${e.name}</strong>`,
+        color: attraction ? attractionMarkerColor(attraction) : undefined,
+      },
+    ];
   }
 
   get mapCenter(): [number, number] {

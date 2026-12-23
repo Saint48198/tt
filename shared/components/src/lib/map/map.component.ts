@@ -20,6 +20,7 @@ export interface MapMarker {
   title?: string;
   popup?: string;
   onClick?: () => void;
+  color?: 'gold' | 'green' | 'light-green' | 'red';
   icon?: L.Icon | L.DivIcon;
 }
 
@@ -193,6 +194,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
       } else {
         // Use default icon with fixed paths
         markerOptions.icon = L.icon({
+          className: markerData.color ? `marker-${markerData.color}` : '',
           iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
           iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
           shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',

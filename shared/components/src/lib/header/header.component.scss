@@ -10,9 +10,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 1200px;
+  max-width: var(--app-page-width, 1200px);
   margin: 0 auto;
-  padding: 0.75rem 1.5rem;
+  padding: 0.75rem var(--app-page-gutter, 1.5rem);
 }
 
 .logo {
@@ -37,7 +37,7 @@
 
 .nav {
   display: flex;
-  gap: 1.5rem;
+  gap: var(--app-nav-gap, 1.5rem);
 
   a {
     text-decoration: none;
@@ -128,6 +128,10 @@
 
 .user-name {
   display: none;
+  max-width: var(--app-user-name-width, none);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 
   @media (min-width: 640px) {
     display: inline;
@@ -297,7 +301,7 @@
 
 @media (max-width: 768px) {
   .nav {
-    display: none;
+    display: var(--app-compact-nav-display, none);
   }
 
   .user-menu-trigger {

@@ -1,12 +1,12 @@
 .footer {
   background: #1f2937;
   color: #9ca3af;
-  padding: 2rem 1.5rem;
+  padding: 2rem var(--app-page-gutter, 1.5rem);
   margin-top: auto;
 }
 
 .footer-content {
-  max-width: 1200px;
+  max-width: var(--app-page-width, 1200px);
   margin: 0 auto;
   display: flex;
   flex-direction: column;

@@ -4,9 +4,9 @@
 }
 
 .wish-list-page {
-  max-width: 900px;
+  max-width: var(--app-page-width);
   margin: 0 auto;
-  padding: 2rem 1.5rem 4rem;
+  padding: 2rem var(--app-page-gutter) 4rem;
 }
 
 .page-header {
@@ -97,6 +97,9 @@
 // Form Styling
 // ============================================
 .wish-form {
+  max-width: 860px;
+  box-sizing: border-box;
+  margin-inline: auto;
   background: #fff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
@@ -134,6 +137,7 @@
   > input,
   > select,
   > textarea {
+    box-sizing: border-box;
     width: 100%;
     padding: 0.75rem 0.7rem;
     border: 1px solid #cbd5e1;
@@ -253,7 +257,7 @@ mat-select {
 
 .wish-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 1rem;
 }
 
@@ -485,12 +489,6 @@ mat-select {
 // ============================================
 // Responsive
 // ============================================
-
-@media (min-width: 640px) {
-  .wish-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
 
 @media (max-width: 600px) {
   .wish-list-page {

@@ -110,7 +110,7 @@
         [markers]="mapMarkers"
         [center]="mapCenter"
         [zoom]="detail.entityType() === 'city' ? 10 : 12"
-        height="300px"
+        height="clamp(300px, 31vw, 480px)"
         width="100%"
         [enableZoom]="true"
         [enableScrollZoom]="false"
