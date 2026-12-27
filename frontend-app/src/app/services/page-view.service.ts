@@ -1,73 +1,96 @@
-import { Injectable, inject, OnDestroy } from '@angular/core';
-import { Router, NavigationEnd } from '@angular/router';
-import { Subscription, filter } from 'rxjs';
+import { DOCUMENT, Location } from '@angular/common';
+import { DestroyRef, Injectable, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router } from '@angular/router';
 import { environment } from '../../environments/environment';
 
-declare function gtag(...args: unknown[]): void;
+type GoogleTag = (...args: unknown[]) => void;
+type AnalyticsWindow = Window & { dataLayer?: IArguments[]; gtag?: GoogleTag };
 
-/**
- * Thin wrapper around Google Analytics 4 (gtag.js) that sends a
- * `page_view` event on every Angular route change.
- *
- * GA's built-in tracking only fires on full page loads, so SPAs need
- * to push virtual page-views manually after each client-side navigation.
- *
- * The GA Measurement ID is pulled from `environment.gaId`.
- * If the ID is missing or the gtag script hasn't loaded, all calls
- * are silently skipped so the app never breaks.
- */
 @Injectable({ providedIn: 'root' })
-export class PageViewService implements OnDestroy {
+export class PageViewService {
   private readonly router = inject(Router);
-  private sub: Subscription | null = null;
+  private readonly location = inject(Location);
+  private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
+  private started = false;
 
-  /** Start listening to route changes and forwarding them to GA */
   init(): void {
-    if (this.sub) return;
-    if (!environment.gaId || typeof gtag === 'undefined') return;
+    const win: AnalyticsWindow | null = this.document.defaultView;
+    const id = environment.gaId;
+    if (
+      this.started ||
+      !environment.production ||
+      !id ||
+      win?.location.hostname !== 'traveltracker.online'
+    )
+      return;
+    this.started = true;
 
-    // Track the initial page load (the gtag snippet handles this too,
-    // but an explicit call ensures the correct SPA path is recorded)
-    this.sendPageView(this.router.url);
-
-    this.sub = this.router.events
-      .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
-      .subscribe((e) => this.sendPageView(e.urlAfterRedirects));
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-  }
-
-  private sendPageView(path: string): void {
-    gtag('config', environment.gaId, {
-      page_path: path,
-      page_title: this.derivePageTitle(path),
+    // Google reads queued commands as Arguments objects while gtag.js loads.
+    const queue = (win.dataLayer ??= []);
+    const gtag: GoogleTag = (win.gtag ??= function () {
+      // eslint-disable-next-line prefer-rest-params
+      queue.push(arguments);
     });
-  }
+    gtag('js', new Date());
+    gtag('config', id, {
+      send_page_view: false,
+      page_location: win.location.origin + '/',
+      page_referrer: '',
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+    });
+    const script = this.document.createElement('script');
+    script.async = true;
+    script.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
+    this.document.head.appendChild(script);
 
-  /**
-   * Derive a human-readable page title from the URL so GA reports
-   * show friendly names instead of raw paths.
-   */
-  private derivePageTitle(path: string): string {
-    const clean = path.split('?')[0].replace(/^\/+|\/+$/g, '');
-
-    if (!clean) return 'Home';
-
-    const segments = clean.split('/');
-
-    const knownPages: Record<string, string> = {
-      about: 'About',
-      contact: 'Contact',
+    // Back/forward reaches both listeners below, so skip a URL that was just sent.
+    let lastUrl: string | undefined;
+    const track = (url: string) => {
+      if (url === lastUrl) return;
+      lastUrl = url;
+      const { path, title } = analyticsPage(url);
+      gtag('event', 'page_view', {
+        page_location: win.location.origin + path,
+        page_title: title,
+      });
     };
 
-    if (segments.length === 1) {
-      return knownPages[segments[0]] || 'Profile Map';
-    }
+    if (this.router.navigated) track(this.router.url);
+    this.router.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
+      if (event instanceof NavigationEnd) track(event.urlAfterRedirects);
+    });
 
-    // /:username/explore → "Explore", /:username/trips → "Trips"
-    const last = segments[segments.length - 1];
-    return last.charAt(0).toUpperCase() + last.slice(1);
+    // Explore changes levels using Location.replaceState outside the router.
+    const unsubscribe = this.location.onUrlChange((url) => {
+      if (this.router.navigated && !this.router.currentNavigation()) track(url);
+    });
+    this.destroyRef.onDestroy(unsubscribe);
+  }
+}
+
+// Only send known page categories. Usernames, trip IDs and search parameters stay local.
+function analyticsPage(url: string) {
+  const [first, section, ...details] = url.split(/[?#]/)[0].split('/').filter(Boolean);
+  if (!first) return { path: '/', title: 'Home' };
+  if (!section && ['about', 'contact', 'profile', 'login'].includes(first)) {
+    return { path: '/' + first, title: first[0].toUpperCase() + first.slice(1) };
+  }
+  switch (section) {
+    case 'explore':
+      if (details[0] === 'photo-map') return { path: '/explore/photo-map', title: 'Photos on Map' };
+      if (details.includes('attractions'))
+        return { path: '/explore/attractions', title: 'Attractions' };
+      return { path: '/explore', title: 'Explore' };
+    case 'trips':
+      return details.length
+        ? { path: '/trips/detail', title: 'Trip Detail' }
+        : { path: '/trips', title: 'My Trips' };
+    case 'wish-list':
+      return { path: '/wish-list', title: 'Wish List' };
+    default:
+      return { path: '/map', title: 'Profile Map' };
   }
 }
