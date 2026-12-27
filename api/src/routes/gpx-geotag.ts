@@ -1,3 +1,4 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { execSync, spawnSync } from 'child_process';
 import { promises as fs } from 'fs';
@@ -140,7 +141,11 @@ function parseExifDate(dtStr: string, offsetHours: number): Date | null {
 // Scope express-fileupload middleware to this route only.
 // (Registering it globally in main.ts would consume multipart bodies for
 // other routes like /api/photos/upload that use formidable.)
-router.use('/api/gpx-geotag', fileUpload({ limits: { fileSize: 500 * 1024 * 1024 } }));
+router.use(
+  '/api/gpx-geotag',
+  requireAdmin,
+  fileUpload({ limits: { fileSize: 500 * 1024 * 1024 } })
+);
 
 // POST /api/gpx-geotag - Process files and return geotagged versions or preview
 router.post('/api/gpx-geotag', async (req: Request, res: Response) => {

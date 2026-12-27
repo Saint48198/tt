@@ -14,7 +14,10 @@ export async function verifyUser(username: string, password: string): Promise<Ve
   }
 
   try {
-    const user = await db.get<User>('SELECT * FROM users WHERE username = $1 LIMIT 1', [username]);
+    const user = await db.get<User>(
+      'SELECT id, username, email, password_hash FROM users WHERE username = $1 AND disabled_date IS NULL LIMIT 1',
+      [username]
+    );
 
     if (!user) {
       return { user: null, error: 'Invalid username or password' };

@@ -42,8 +42,12 @@
         </svg>
         View Attractions
       </button>
-    } @else if (selectedState() && level() === 'attractions') {
-      <button type="button" class="cities-btn" (click)="onViewCities()">
+    } @else if (selectedCountry() && level() === 'attractions' && !loading()) {
+      <button
+        type="button"
+        [class]="showStatesButton() ? 'states-btn' : 'cities-btn'"
+        (click)="onViewLocations()"
+      >
         <svg
           class="btn-icon"
           xmlns="http://www.w3.org/2000/svg"
@@ -52,9 +56,16 @@
           height="16"
           aria-hidden="true"
         >
-          <path fill="currentColor" d="M2 20h20v2H2zm1-2V9h4v9zm6 0V3h5v15zm7 0V7h5v11z" />
+          @if (showStatesButton()) {
+            <path
+              fill="currentColor"
+              d="M2 9 12 3l10 6v2H2V9Zm2 3h2v7H4zm5 0h2v7H9zm4 0h2v7h-2zm5 0h2v7h-2zM2 20h20v2H2z"
+            />
+          } @else {
+            <path fill="currentColor" d="M2 20h20v2H2zm1-2V9h4v9zm6 0V3h5v15zm7 0V7h5v11z" />
+          }
         </svg>
-        View Cities
+        {{ showStatesButton() ? 'View States' : 'View Cities' }}
       </button>
     }
 

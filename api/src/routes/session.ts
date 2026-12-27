@@ -1,10 +1,17 @@
 import { Router, Request, Response } from 'express';
-import { isSessionValid, sessionService } from '../services/sessionService';
-import { userService } from '../services/userService';
-import { verifyToken } from '../utils/jwt';
-import jwt from 'jsonwebtoken';
+import { sessionService } from '../services/sessionService';
+import { authenticateRequest, requestToken } from '../utils/authUtil';
 
 const router = Router();
+
+function authCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    path: '/',
+    secure: process.env.NODE_ENV === 'production',
+  };
+}
 
 // POST /api/login
 router.post('/api/login', async (req: Request, res: Response) => {
@@ -13,12 +20,10 @@ router.post('/api/login', async (req: Request, res: Response) => {
   try {
     const result = await sessionService.login({ username, password });
 
-    // Set token in HTTP-only cookie
-    res.setHeader('Set-Cookie', `auth_token=${result.token}; HttpOnly; Path=/;`);
+    res.cookie('auth_token', result.token, authCookieOptions());
 
     return res.status(200).json(result);
   } catch (error) {
-    console.error('Login error:', error);
     const message = error instanceof Error ? error.message : 'Internal Server Error';
 
     if (message === 'Invalid credentials') {
@@ -29,123 +34,35 @@ router.post('/api/login', async (req: Request, res: Response) => {
       return res.status(400).json({ error: message });
     }
 
-    return res.status(500).json({ error: message });
+    return res.status(500).json({ error: 'Login failed' });
   }
 });
 
 // POST /api/logout
 router.post('/api/logout', async (req: Request, res: Response) => {
-  // Extract token from Authorization header or cookie
-  const authHeader = req.headers.authorization;
-  const tokenFromHeader = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
-
-  const token = tokenFromHeader || req.cookies?.auth_token;
-
   try {
-    await sessionService.logout(token);
-
-    // Clear auth cookie
-    res.setHeader('Set-Cookie', `auth_token=; HttpOnly; Path=/; Max-Age=0`);
-
+    const token = requestToken(req);
+    if (token) await sessionService.logout(token);
+    res.clearCookie('auth_token', authCookieOptions());
     return res.status(200).json({ message: 'Logout successful' });
-  } catch (error) {
-    console.error('Logout error:', error);
-    const message = error instanceof Error ? error.message : 'Logout failed';
-
-    if (message === 'Token missing') {
-      return res.status(400).json({ error: message });
-    }
-
-    if (message.includes('Invalid') || message.includes('already logged out')) {
-      return res.status(400).json({ error: message });
-    }
-
-    return res.status(500).json({ error: message });
+  } catch {
+    return res.status(500).json({ error: 'Logout failed' });
   }
 });
 
-// ...existing code...
-router.get('/api/session', (req: Request, res: Response) => {
-  const token = req.cookies?.auth_token;
-
-  if (!token) {
-    return res.status(401).json({ error: 'Token not provided' });
-  }
-
-  const result = isSessionValid(token);
-
-  if (!result.valid) {
-    return res.status(401).json({ error: 'Invalid session', details: result.error });
-  }
-
-  return res.status(200).json({
-    message: 'Session is valid',
-    user: result.decoded,
-  });
+router.get('/api/session', async (req: Request, res: Response) => {
+  const user = await authenticateRequest(req, res);
+  if (!user) return;
+  return res.status(200).json({ message: 'Session is valid', user });
 });
 
-// POST /api/verify-token
 router.post('/api/verify-token', async (req: Request, res: Response) => {
-  const { token } = req.body;
+  const token = req.body?.token;
+  if (!token) return res.status(400).json({ error: 'Token is missing' });
 
-  if (!token) {
-    return res.status(400).json({ error: 'Token is missing' });
-  }
-
-  if (!process.env.JWT_SECRET) {
-    return res.status(500).json({ error: 'Server configuration error' });
-  }
-
-  try {
-    // Verify JWT
-    const decoded = jwt.verify(token, process.env.JWT_SECRET) as {
-      id: number;
-      username: string;
-      email: string;
-      roles: string[];
-    };
-
-    // Check if token exists in DB
-    const tokenExists = await sessionService.verifyTokenExists(token);
-
-    if (!tokenExists) {
-      return res.status(401).json({ error: 'Invalid or revoked token' });
-    }
-
-    return res.status(200).json({ valid: true, user: decoded });
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Invalid token';
-    return res.status(401).json({ error: 'Invalid token', details: errorMessage });
-  }
-});
-
-// GET /api/users/token
-router.get('/api/users/token', async (req: Request, res: Response) => {
-  try {
-    const { auth_token } = req.cookies ?? {};
-
-    if (!auth_token) {
-      return res.status(401).json({ error: 'Unauthorized' });
-    }
-
-    const payload = await verifyToken(auth_token);
-
-    if (!payload) {
-      return res.status(401).json({ error: 'Unauthorized' });
-    }
-
-    // Fetch google_access_token for this user
-    const token = await userService.getGoogleAccessToken(payload.id);
-
-    if (!token) {
-      return res.status(404).json({ error: 'Google access token not found' });
-    }
-
-    return res.status(200).json({ accessToken: token });
-  } catch (error) {
-    console.error('Error fetching user token:', error);
-    return res.status(500).json({ error: 'Internal server error' });
-  }
+  const user = await authenticateRequest(req, res, token);
+  if (!user) return;
+  return res.status(200).json({ valid: true, user });
 });
 
 export default router;

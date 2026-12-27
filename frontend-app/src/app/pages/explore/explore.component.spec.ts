@@ -720,9 +720,7 @@ describe('Explore list and detail page navigation', () => {
       const harness = await RouterTestingHarness.create();
       const component = await harness.navigateByUrl(url, ExploreComponent);
       http.expectOne('/api/countries/visited/traveler').flush([country]);
-      if (entity === 'cities') {
-        http.expectOne((req) => req.url === '/api/states').flush({ states: [] });
-      }
+      http.expectOne((req) => req.url === '/api/states').flush({ states: [] });
       http
         .expectOne((req) => req.url === `/api/${entity}`)
         .flush({
@@ -768,6 +766,54 @@ describe('Explore list and detail page navigation', () => {
       'No visited states, provinces or territories found for this country.'
     );
   });
+
+  it.each([
+    { destination: 'states', label: 'View States', states: [state] },
+    { destination: 'cities', label: 'View Cities', states: [] },
+  ])(
+    'offers $label on a directly opened country Attractions page',
+    async ({ destination, label, states }) => {
+      const http = TestBed.inject(HttpTestingController);
+      const harness = await RouterTestingHarness.create();
+      const component = await harness.navigateByUrl(
+        '/traveler/explore/EX/attractions',
+        ExploreComponent
+      );
+      http.expectOne('/api/countries/visited/traveler').flush([country]);
+      http
+        .expectOne((req) => req.url === '/api/states' && req.params.get('country_id') === '1')
+        .flush({ states });
+      http.expectOne((req) => req.url === '/api/attractions').flush({ attractions: [] });
+      harness.detectChanges();
+
+      const root = harness.routeNativeElement!;
+      const buttons = root.querySelectorAll<HTMLButtonElement>(
+        '.explore-header .states-btn, .explore-header .cities-btn'
+      );
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0].textContent?.trim()).toBe(label);
+      expect(buttons[0].nextElementSibling?.classList.contains('photos-map-btn')).toBe(true);
+      buttons[0].click();
+      if (destination === 'cities') {
+        const request = http.expectOne((req) => req.url === '/api/cities');
+        expect(request.request.params.get('country_id')).toBe(String(country.id));
+        expect(request.request.params.has('state_id')).toBe(false);
+        request.flush({ cities: [first] });
+      } else {
+        http
+          .expectOne('/data/us-states.geojson')
+          .flush({ type: 'FeatureCollection', features: [] });
+      }
+      harness.detectChanges();
+      expect(component.level()).toBe(destination);
+      expect(TestBed.inject(Location).path()).toBe('/traveler/explore/EX');
+      expect(root.querySelector('app-entity-list .card-content h3')?.textContent?.trim()).toBe(
+        destination === 'states' ? state.name : first.name
+      );
+      expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 1');
+      expect(root.querySelector('.attractions-btn')?.textContent?.trim()).toBe('View Attractions');
+    }
+  );
 
   it('opens state-specific visited attractions from View Attractions and returns to that state', async () => {
     const http = TestBed.inject(HttpTestingController);
@@ -1042,8 +1088,10 @@ describe('Explore list and detail page navigation', () => {
       );
 
       http.expectOne('/api/countries/visited/traveler').flush([country]);
+      http
+        .expectOne((request) => request.url === '/api/states')
+        .flush({ states: stateScoped ? [state] : [] });
       if (stateScoped) {
-        http.expectOne((request) => request.url === '/api/states').flush({ states: [state] });
         http
           .expectOne('/data/us-states.geojson')
           .flush({ type: 'FeatureCollection', features: [] });
@@ -1151,17 +1199,15 @@ describe('Explore list and detail page navigation', () => {
       const component = await harness.navigateByUrl(url, ExploreComponent);
 
       http.expectOne('/api/countries/visited/traveler').flush([country]);
-      if (entity === 'cities') {
+      http
+        .expectOne(
+          (request) => request.url === '/api/states' && request.params.get('country_id') === '1'
+        )
+        .flush({ states: state ? [state] : [] });
+      if (state) {
         http
-          .expectOne(
-            (request) => request.url === '/api/states' && request.params.get('country_id') === '1'
-          )
-          .flush({ states: state ? [state] : [] });
-        if (state) {
-          http
-            .expectOne('/data/us-states.geojson')
-            .flush({ type: 'FeatureCollection', features: [] });
-        }
+          .expectOne('/data/us-states.geojson')
+          .flush({ type: 'FeatureCollection', features: [] });
       }
       const listRequest = http.expectOne((request) => request.url === `/api/${entity}`);
       expect(listRequest.request.params.get('country_id')).toBe('1');
@@ -1185,7 +1231,7 @@ describe('Explore list and detail page navigation', () => {
         harness.routeDebugElement!.query(By.directive(MapComponent))
           .componentInstance as MapComponent;
       expect(component.level()).toBe(entity);
-      expect(root.querySelector('.cities-btn')).toBeNull();
+      expect(!!root.querySelector('.cities-btn')).toBe(entity === 'attractions');
       const total = root.querySelector('.entity-total');
       expect(total?.textContent?.trim().replace(/\s+/g, ' ')).toBe('Total: 2');
       expect(root.querySelector('.explore-header')?.lastElementChild).toBe(total);

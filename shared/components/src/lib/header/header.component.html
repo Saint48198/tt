@@ -72,7 +72,7 @@
               <div class="menu-divider"></div>
 
               <div class="menu-items">
-                <a routerLink="/profile" class="menu-item">
+                <a [routerLink]="mainAppUrl ? ['/users', user.id] : ['/profile']" class="menu-item">
                   <span class="item-icon"><i class="fa-solid fa-user"></i></span>
                   <span>Profile</span>
                 </a>
@@ -92,7 +92,14 @@
 
               <div class="menu-divider"></div>
 
-              <button class="logout-btn" (click)="logout()">
+              @if (logoutError()) {
+                <span role="alert">{{ logoutError() }}</span>
+              }
+              <button
+                class="logout-btn"
+                (click)="$event.stopPropagation(); logout()"
+                [disabled]="signingOut()"
+              >
                 <span class="item-icon"><i class="fa-solid fa-right-from-bracket"></i></span>
                 <span>Logout</span>
               </button>

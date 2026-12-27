@@ -35,6 +35,8 @@ testem.log
 .env
 .env.local
 .env*.local
+/docker/api.env
+/docker/compose.env
 
 # System Files
 .DS_Store

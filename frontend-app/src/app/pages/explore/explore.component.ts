@@ -151,6 +151,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   }
 
   states = signal<ExploreState[]>([]);
+  showStatesButton = computed(() => !this.selectedState() && this.states().length > 0);
   sortedStates = computed(() => {
     const sortBy = this.stateSortBy();
     const direction = this.stateSortDirection() === 'asc' ? 1 : -1;
@@ -536,7 +537,11 @@ export class ExploreComponent implements OnInit, OnDestroy {
           this.selectedCountry.set(country);
 
           if (segments.length >= 2 && segments[1].toLowerCase() === 'attractions') {
-            return this.loadAttractionsForUrl$(country, segments[2]);
+            // A direct link skips the country page, so resolve its navigation options here.
+            return this.exploreService.getStates(country.id).pipe(
+              tap((states) => this.states.set(states)),
+              switchMap(() => this.loadAttractionsForUrl$(country, segments[2]))
+            );
           } else if (segments[2]?.toLowerCase() === 'attractions') {
             return this.loadStatesForUrl$(country, segments[1], segments[3], true);
           } else if (segments.length >= 3) {
@@ -826,9 +831,29 @@ export class ExploreComponent implements OnInit, OnDestroy {
       .subscribe();
   }
 
-  onViewCities(): void {
+  onViewLocations(): void {
     const state = this.selectedState();
-    if (state) this.onStateClick(state);
+    if (state) {
+      this.onStateClick(state);
+      return;
+    }
+
+    const country = this.selectedCountry();
+    if (!country) return;
+    this.updateUrl(`${this.baseUrl()}/${country.abbreviation || country.name}`);
+    if (this.states().length) {
+      this.loadStateOverlays(country, this.states());
+      this.level.set('states');
+      return;
+    }
+
+    this.loading.set(true);
+    this.loadCitiesForCountry$(country.id)
+      .pipe(
+        takeUntil(this.destroy$),
+        finalize(() => this.loading.set(false))
+      )
+      .subscribe();
   }
 
   onViewAttractions(): void {
@@ -944,17 +969,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
       }
       this.level.set('cities');
     } else if (lvl === 'attractions') {
-      const state = this.selectedState();
-      if (state) {
-        this.onStateClick(state);
-        return;
-      }
-      this.updateUrl(`${this.baseUrl()}/${countryAbbr}`);
-      if (this.states().length > 0) {
-        this.level.set('states');
-      } else {
-        this.level.set('cities');
-      }
+      this.onViewLocations();
     } else if (lvl === 'cities') {
       if (this.states().length > 0) {
         this.updateUrl(`${this.baseUrl()}/${countryAbbr}`);

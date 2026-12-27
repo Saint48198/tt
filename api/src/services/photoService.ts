@@ -111,7 +111,7 @@ interface BulkAddPhotosRequest {
 interface BulkRemovePhotosRequest {
   entityType: string;
   entityId: string | number;
-  photos: { url: string }[];
+  photos: { url: string; photo_id?: string }[];
   userId: string;
 }
 
@@ -263,9 +263,9 @@ class PhotoService {
   }
 
   /**
-   * Move an S3 object from one key to another (copy + delete).
+   * Keep the original until the database points to the new copy.
    */
-  private async moveS3Object(oldKey: string, newKey: string): Promise<void> {
+  private async copyS3Object(oldKey: string, newKey: string): Promise<void> {
     await this.s3.send(
       new CopyObjectCommand({
         Bucket: this.bucket,
@@ -273,7 +273,6 @@ class PhotoService {
         Key: newKey,
       })
     );
-    await this.deleteFromS3(oldKey);
   }
 
   /**
@@ -647,18 +646,26 @@ class PhotoService {
     const { entityType, entityId, photos, userId } = request;
     if (!['cities', 'attractions'].includes(entityType))
       throw new Error('Invalid entityType. Must be "cities" or "attractions".');
-    if (!entityId || !photos || photos.length === 0)
+    if (!entityId || !Array.isArray(photos) || photos.length === 0)
       throw new Error('Missing required fields: entityId or photos.');
     const entityColumn = entityType === 'cities' ? 'city_id' : 'attraction_id';
 
+    const prefix = this.getPublicUrl('');
     const client = await db.pool.connect();
     try {
       await client.query('BEGIN');
       for (const photo of photos) {
-        await client.query(
-          `DELETE FROM photos WHERE url = $1 AND user_id = $2 AND ${entityColumn} = $3`,
-          [photo.url, userId, entityId]
+        if (typeof photo?.url !== 'string' || !photo.url.trim())
+          throw new Error('Missing photo URL.');
+        const key = photo.url.startsWith(prefix) ? photo.url.slice(prefix.length) : null;
+        const result = await client.query(
+          `DELETE FROM photos
+           WHERE user_id = $1 AND ${entityColumn} = $2
+             AND (photo_id = $3 OR url = $4)
+             AND ($5::text IS NULL OR photo_id = $5)`,
+          [userId, entityId, key || null, photo.url, photo.photo_id ?? null]
         );
+        if (result.rowCount !== 1) throw new Error('Invalid or ambiguous photo for this entity.');
       }
       await client.query('COMMIT');
     } catch (err) {
@@ -1217,38 +1224,23 @@ class PhotoService {
       params.push(stateId);
     }
 
-    // If country_id is explicitly provided, use it directly
+    let move: { originalKey: string; newKey: string } | undefined;
     if (countryId !== undefined) {
       setClauses.push(`country_id = $${idx++}`);
       params.push(countryId);
 
-      // Move S3 file to the new country folder
       if (countryId != null) {
-        try {
-          const photo = await db.get<{ photo_id: string }>(
-            'SELECT photo_id FROM photos WHERE id = $1',
-            [photoId]
-          );
-          if (photo?.photo_id) {
-            const oldKey = photo.photo_id;
-            // Look up new country name
-            const country = await db.get<{ name: string }>(
-              'SELECT name FROM countries WHERE id = $1',
-              [countryId]
-            );
-            if (country?.name) {
-              // Extract extension from old key
-              const ext = oldKey.split('.').pop() || 'jpg';
-              const newKey = this.buildS3Key(ext, country.name);
-              await this.moveS3Object(oldKey, newKey);
-              // Update photo_id (S3 key) in the DB
-              setClauses.push(`photo_id = $${idx++}`);
-              params.push(newKey);
-              console.log(`[S3] Moved photo from "${oldKey}" to "${newKey}"`);
-            }
-          }
-        } catch (err) {
-          console.warn('[S3] Failed to move photo to new country folder:', err);
+        const photo = await db.get<{ photo_id: string; name: string }>(
+          'SELECT p.photo_id, c.name FROM photos p JOIN countries c ON c.id = $2 WHERE p.id = $1',
+          [photoId, countryId]
+        );
+        if (photo?.photo_id && photo.name) {
+          const ext = path.extname(photo.photo_id).slice(1) || 'jpg';
+          const newKey = this.buildS3Key(ext, photo.name);
+          await this.copyS3Object(photo.photo_id, newKey);
+          move = { originalKey: photo.photo_id, newKey };
+          setClauses.push(`photo_id = $${idx++}`, `url = $${idx++}`);
+          params.push(newKey, this.getPublicUrl(newKey));
         }
       }
     } else if (cityId !== undefined || attractionId !== undefined) {
@@ -1290,12 +1282,27 @@ class PhotoService {
       params.push(resolvedCountryId);
     }
 
+    let condition = `id = $${idx++}`;
     params.push(photoId);
+    if (move) {
+      condition += ` AND photo_id = $${idx}`;
+      params.push(move.originalKey);
+    }
     const result = await db.run(
-      `UPDATE photos SET ${setClauses.join(', ')} WHERE id = $${idx}`,
+      `UPDATE photos SET ${setClauses.join(', ')} WHERE ${condition}`,
       params
     );
-    if (result.rowCount === 0) throw new Error('Photo not found.');
+    if (!move && result.rowCount === 0) throw new Error('Photo not found.');
+    if (move) {
+      // A concurrent edit can invalidate the original key while the copy is in flight.
+      const unusedKey = result.rowCount === 0 ? move.newKey : move.originalKey;
+      try {
+        await this.deleteFromS3(unusedKey);
+      } catch (error) {
+        console.warn('[S3] Could not remove unused photo copy:', unusedKey, error);
+      }
+      if (result.rowCount === 0) throw new Error('Photo not found or changed.');
+    }
 
     if (tags !== undefined) {
       await this.setTagsForPhoto(photoId, tags);

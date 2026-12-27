@@ -1,3 +1,4 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { countryService } from '../services/countryService';
 import { db } from '../db';
@@ -37,7 +38,7 @@ router.get('/api/countries', async (req: Request, res: Response) => {
 });
 
 // POST /api/countries
-router.post('/api/countries', async (req: Request, res: Response) => {
+router.post('/api/countries', requireAdmin, async (req: Request, res: Response) => {
   const {
     name,
     abbreviation,
@@ -150,7 +151,7 @@ router.get('/api/countries/:id', async (req: Request, res: Response) => {
 });
 
 // PUT /api/countries/:id
-router.put('/api/countries/:id', async (req: Request, res: Response) => {
+router.put('/api/countries/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const {
     name,
@@ -209,7 +210,7 @@ router.put('/api/countries/:id', async (req: Request, res: Response) => {
 });
 
 // DELETE /api/countries/:id
-router.delete('/api/countries/:id', async (req: Request, res: Response) => {
+router.delete('/api/countries/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
@@ -236,7 +237,7 @@ router.get('/api/countries/:id/aliases', async (req: Request, res: Response) => 
 });
 
 // POST /api/countries/:id/aliases
-router.post('/api/countries/:id/aliases', async (req: Request, res: Response) => {
+router.post('/api/countries/:id/aliases', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const { alias } = req.body;
 
@@ -263,18 +264,22 @@ router.post('/api/countries/:id/aliases', async (req: Request, res: Response) =>
 });
 
 // DELETE /api/countries/:countryId/aliases/:aliasId
-router.delete('/api/countries/:countryId/aliases/:aliasId', async (req: Request, res: Response) => {
-  const { aliasId } = req.params;
-  try {
-    const result = await countryService.removeAlias(aliasId);
-    if (!result.success) {
-      return res.status(404).json({ error: 'Alias not found.' });
+router.delete(
+  '/api/countries/:countryId/aliases/:aliasId',
+  requireAdmin,
+  async (req: Request, res: Response) => {
+    const { aliasId } = req.params;
+    try {
+      const result = await countryService.removeAlias(aliasId);
+      if (!result.success) {
+        return res.status(404).json({ error: 'Alias not found.' });
+      }
+      return res.status(200).json({ success: true });
+    } catch (error) {
+      console.error('Failed to remove alias:', error);
+      return res.status(500).json({ error: 'Failed to remove alias.' });
     }
-    return res.status(200).json({ success: true });
-  } catch (error) {
-    console.error('Failed to remove alias:', error);
-    return res.status(500).json({ error: 'Failed to remove alias.' });
   }
-});
+);
 
 export default router;

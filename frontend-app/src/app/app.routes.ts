@@ -1,4 +1,5 @@
 import { Route } from '@angular/router';
+import { authGuard } from '@shared/services';
 
 export const appRoutes: Route[] = [
   {
@@ -66,6 +67,12 @@ export const appRoutes: Route[] = [
     loadComponent: () =>
       import('./pages/wish-list/wish-list.component').then((m) => m.WishListComponent),
     data: { mode: 'edit' },
+  },
+  {
+    path: 'profile',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./pages/profile/profile.component').then((m) => m.ProfileComponent),
   },
   {
     path: ':username',

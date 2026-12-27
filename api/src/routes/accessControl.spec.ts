@@ -1,0 +1,238 @@
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import { once } from 'events';
+import { Server } from 'http';
+import { AddressInfo } from 'net';
+import { db } from '../db';
+import { generateToken } from '../utils/jwt';
+import { photoService } from '../services/photoService';
+import users from './users';
+import roles from './roles';
+import photos from './photos';
+import session from './session';
+import { sessionService } from '../services/sessionService';
+
+jest.mock('../db', () => ({ db: { get: jest.fn(), all: jest.fn(), run: jest.fn() } }));
+jest.mock('../services/photoService', () => ({
+  photoService: {
+    updatePhoto: jest.fn(),
+    deletePhotoById: jest.fn(),
+    uploadPhotos: jest.fn(),
+    bulkRemovePhotos: jest.fn(),
+    getPhotosForMap: jest.fn().mockResolvedValue([]),
+  },
+}));
+
+const member = { id: 1, username: 'member', email: 'member@example.test', roles: [] };
+const admin = { id: 2, username: 'admin', email: 'admin@example.test', roles: ['admin'] };
+const originalSecret = process.env.JWT_SECRET;
+let server: Server;
+let origin: string;
+let memberToken: string;
+let adminToken: string;
+const sessions = new Map<string, typeof admin | typeof member>();
+
+beforeAll(async () => {
+  process.env.JWT_SECRET = 'local-access-test';
+  memberToken = generateToken(member);
+  adminToken = generateToken(admin);
+  sessions.set(memberToken, member);
+  sessions.set(adminToken, admin);
+  (db.get as jest.Mock).mockImplementation((sql: string, params: unknown[]) => {
+    if (sql.includes('JOIN user_tokens')) return sessions.get(String(params[1]));
+    if (/google_|password_hash|SELECT\s+(u\.)?\*/i.test(sql))
+      throw new Error('Sensitive fields selected');
+    return Number(params[0]) === 1 ? member : admin;
+  });
+  (db.all as jest.Mock).mockImplementation((sql: string) => {
+    if (/google_|password_hash|SELECT\s+(u\.)?\*/i.test(sql))
+      throw new Error('Sensitive fields selected');
+    return [member, admin];
+  });
+  (db.run as jest.Mock).mockResolvedValue({ rowCount: 1 });
+  const app = express();
+  app.use(express.json(), cookieParser(), session, users, roles, photos);
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+});
+
+afterAll(() => {
+  server.close();
+  if (originalSecret === undefined) delete process.env.JWT_SECRET;
+  else process.env.JWT_SECRET = originalSecret;
+});
+
+beforeEach(() => jest.clearAllMocks());
+
+function request(method: string, path: string, token?: string, body: object = {}) {
+  return fetch(origin + '/api/' + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', Cookie: token ? 'auth_token=' + token : '' },
+    body: method === 'GET' ? undefined : JSON.stringify(body),
+  });
+}
+
+it.each([
+  'GET users',
+  'GET users/2',
+  'PUT users/2',
+  'DELETE users/2',
+  'POST users/2/avatar',
+  'DELETE users/2/avatar',
+  'PUT users/2/password',
+  'POST user/change-password',
+  'POST user-roles',
+  'DELETE user-roles',
+  'GET roles',
+  'GET roles/2',
+  'PUT roles/2',
+  'POST roles',
+  'DELETE roles/2',
+  'POST photos/upload',
+  'PATCH photos/2',
+  'DELETE photos/2',
+  'POST photos/bulk/add',
+  'DELETE photos/remove/city/2',
+])('blocks signed-out and unauthorized requests to %s', async (route) => {
+  const [method, path] = route.split(' ');
+  const body = { userId: 2, country_id: 2, email: 'changed@example.test', roles: ['admin'] };
+  expect((await request(method, path, undefined, body)).status).toBe(401);
+  expect((await request(method, path, memberToken, body)).status).toBe(403);
+  expect(db.run).not.toHaveBeenCalled();
+  expect(photoService.updatePhoto).not.toHaveBeenCalled();
+  expect(photoService.uploadPhotos).not.toHaveBeenCalled();
+  expect(photoService.deletePhotoById).not.toHaveBeenCalled();
+});
+
+it('allows self-service edits and blocks credential, role and avatar overrides', async () => {
+  expect((await request('PUT', 'users/1', memberToken, { email: 'new@example.test' })).status).toBe(
+    200
+  );
+  for (const field of ['passwordHash', 'password_hash', 'roles', 'profile_icon']) {
+    expect((await request('PUT', 'users/1', memberToken, { [field]: 'override' })).status).toBe(
+      400
+    );
+  }
+  expect(db.run).toHaveBeenCalledTimes(1);
+});
+
+it('returns only profile fields for self, admin detail and admin list', async () => {
+  for (const [path, token] of [
+    ['users/1', memberToken],
+    ['users/2', adminToken],
+    ['users?all=true', adminToken],
+  ]) {
+    const result = await request('GET', path, token);
+    expect(result.status).toBe(200);
+    const data = await result.json();
+    expect(data.users ?? [data]).toContainEqual(
+      member.id === data.id || data.users ? member : admin
+    );
+    expect(JSON.stringify(data)).not.toMatch(/google_|password_hash/);
+  }
+  expect((await request('GET', 'users/token', adminToken)).status).toBe(404);
+});
+
+it('uses current permissions and rejects revoked and invalid tokens', async () => {
+  const token = generateToken(admin);
+  sessions.set(token, { ...admin, roles: [] });
+  expect((await request('GET', 'users', token)).status).toBe(403);
+  sessions.delete(token);
+  expect((await request('GET', 'session', token)).status).toBe(401);
+  expect((await request('POST', 'verify-token', undefined, { token })).status).toBe(401);
+  expect((await request('GET', 'users', 'invalid')).status).toBe(401);
+});
+
+it('allows administrators to move and delete photos', async () => {
+  expect((await request('PATCH', 'photos/2', adminToken, { country_id: 3 })).status).toBe(200);
+  expect(photoService.updatePhoto).toHaveBeenCalledTimes(1);
+  expect((await request('DELETE', 'photos/2', adminToken)).status).toBe(200);
+  expect(photoService.deletePhotoById).toHaveBeenCalledWith(2);
+});
+
+it('uses the authenticated owner for bulk removal and keeps map reads public', async () => {
+  const body = { entityType: 'city', entityId: 3, photos: [2], userId: '2' };
+  expect((await request('DELETE', 'photos/bulk/remove', undefined, body)).status).toBe(401);
+  expect((await request('DELETE', 'photos/bulk/remove', memberToken, body)).status).toBe(200);
+  expect(photoService.bulkRemovePhotos).toHaveBeenCalledWith({ ...body, userId: '1' });
+  expect((await request('GET', 'photos/map')).status).toBe(200);
+});
+
+it.each([member, admin])(
+  'revokes $username sessions and expires the login cookie',
+  async (user) => {
+    const token = generateToken(user);
+    sessions.set(token, user);
+    (db.run as jest.Mock).mockImplementationOnce((sql: string, params: string[]) => {
+      expect(sql).toMatch(/DELETE FROM user_tokens WHERE token = \$1/i);
+      expect(params).toEqual([token]);
+      return { rowCount: Number(sessions.delete(params[0])) };
+    });
+    expect((await request('GET', 'users/' + user.id, token)).status).toBe(200);
+    const response = await request('POST', 'logout', token);
+    expect(response.status).toBe(200);
+    const cookie = response.headers.get('set-cookie');
+    expect(cookie).toMatch(/^auth_token=;/);
+    expect(cookie).toContain('Path=/');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toMatch(/Expires=.*1970|Max-Age=0/);
+    expect((await request('GET', 'session', token)).status).toBe(401);
+    expect((await request('GET', 'users/' + user.id, token)).status).toBe(401);
+    expect((await request('POST', 'verify-token', undefined, { token })).status).toBe(401);
+    expect(
+      (
+        await fetch(origin + '/api/users/' + user.id, {
+          headers: { Authorization: 'Bearer ' + token },
+        })
+      ).status
+    ).toBe(401);
+  }
+);
+
+it('clears a stale cookie on retry and accepts signed-out logout', async () => {
+  (db.run as jest.Mock).mockResolvedValueOnce({ rowCount: 0 });
+  for (const token of ['stale', undefined]) {
+    const response = await request('POST', 'logout', token);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('set-cookie')).toMatch(/^auth_token=;/);
+  }
+  expect(db.run).toHaveBeenCalledTimes(1);
+});
+
+it('reports a failed revocation so the client can retry', async () => {
+  (db.run as jest.Mock).mockRejectedValueOnce(new Error('DB offline'));
+  expect((await request('POST', 'logout', memberToken)).status).toBe(500);
+});
+
+it.each(['production', 'development'])(
+  'uses consistent %s cookie flags on login and logout',
+  async (env) => {
+    const previous = process.env.NODE_ENV;
+    const login = jest.spyOn(sessionService, 'login').mockResolvedValueOnce({
+      token: memberToken,
+      message: 'Login successful',
+    });
+    try {
+      process.env.NODE_ENV = env;
+      const signedIn = await request('POST', 'login', undefined, {
+        username: member.username,
+        password: 'fixture',
+      });
+      const signedOut = await request('POST', 'logout', memberToken);
+      expect(signedIn.status).toBe(200);
+      expect(signedOut.status).toBe(200);
+      expect(signedIn.headers.get('set-cookie')).toContain('auth_token=' + memberToken + ';');
+      expect(signedOut.headers.get('set-cookie')).toMatch(/^auth_token=;/);
+      for (const response of [signedIn, signedOut]) {
+        const flags = response.headers.get('set-cookie')?.split('; ');
+        expect(flags).toEqual(expect.arrayContaining(['Path=/', 'HttpOnly', 'SameSite=Lax']));
+        expect(flags?.includes('Secure')).toBe(env === 'production');
+      }
+    } finally {
+      login.mockRestore();
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
+  }
+);

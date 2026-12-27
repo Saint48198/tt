@@ -5,9 +5,6 @@ interface User {
   id: number;
   username: string;
   email: string;
-  google_access_token?: string;
-  google_refresh_token?: string;
-  google_token_expiry?: number;
   profile_icon?: string;
   instagram?: string;
   portfolio_url?: string;
@@ -56,7 +53,7 @@ class UserService {
     const disabledFilter = includeDisabled ? '' : 'WHERE u.disabled_date IS NULL';
 
     const baseSelect = `
-      SELECT u.id, u.username, u.email, u.google_access_token, u.google_refresh_token, u.google_token_expiry,
+      SELECT u.id, u.username, u.email,
              u.profile_icon, u.instagram, u.portfolio_url, STRING_AGG(r.name, ',') as roles
       FROM users u
       LEFT JOIN user_roles ur ON u.id = ur.user_id
@@ -88,7 +85,7 @@ class UserService {
    */
   public async getUserById(id: number | string): Promise<User | undefined> {
     return db.get<User>(
-      `SELECT u.id, u.username, u.email, u.google_access_token, u.google_refresh_token, u.google_token_expiry,
+      `SELECT u.id, u.username, u.email,
               u.profile_icon, u.instagram, u.portfolio_url, STRING_AGG(r.name, ',') as roles
        FROM users u
        LEFT JOIN user_roles ur ON u.id = ur.user_id
@@ -107,21 +104,22 @@ class UserService {
     updates: {
       username?: string;
       email?: string;
-      passwordHash?: string;
       profile_icon?: string | null;
       instagram?: string | null;
       portfolio_url?: string | null;
     }
   ): Promise<{ success: boolean; changes: number }> {
-    const { username, email, passwordHash } = updates;
+    const { username, email } = updates;
     const hasProfileIcon = 'profile_icon' in updates;
     const profileIconValue = hasProfileIcon ? updates.profile_icon || null : undefined;
     const result = await db.run(
-      `UPDATE users SET username = COALESCE($1, username), email = COALESCE($2, email), password_hash = COALESCE($3, password_hash), profile_icon = CASE WHEN $4::boolean THEN $5 ELSE profile_icon END, instagram = COALESCE($6, instagram), portfolio_url = COALESCE($7, portfolio_url) WHERE id = $8`,
+      `UPDATE users SET username = COALESCE($1, username), email = COALESCE($2, email),
+       profile_icon = CASE WHEN $3::boolean THEN $4 ELSE profile_icon END,
+       instagram = COALESCE($5, instagram), portfolio_url = COALESCE($6, portfolio_url)
+       WHERE id = $7`,
       [
         username,
         email,
-        passwordHash,
         hasProfileIcon,
         profileIconValue,
         updates.instagram,
@@ -174,17 +172,6 @@ class UserService {
    */
   public async clearProfileIcon(id: number | string): Promise<void> {
     await db.run('UPDATE users SET profile_icon = NULL WHERE id = $1', [id]);
-  }
-
-  /**
-   * Get Google access token for a user
-   */
-  public async getGoogleAccessToken(userId: number): Promise<string | undefined> {
-    const row = await db.get<{ google_access_token: string }>(
-      'SELECT google_access_token FROM users WHERE id = $1',
-      [userId]
-    );
-    return row?.google_access_token;
   }
 
   /**

@@ -1,3 +1,4 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { stateService } from '../services/stateService';
 import { handleApiError } from '../utils/errorHandler';
@@ -47,7 +48,7 @@ router.get('/api/states', async (req: Request, res: Response) => {
   }
 });
 
-router.post('/api/states', async (req: Request, res: Response) => {
+router.post('/api/states', requireAdmin, async (req: Request, res: Response) => {
   const { name, abbr, country_id, last_visited } = req.body ?? {};
 
   if (!name || !country_id) {
@@ -101,7 +102,7 @@ router.get('/api/states/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.put('/api/states/:id', async (req: Request, res: Response) => {
+router.put('/api/states/:id', requireAdmin, async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   if (Number.isNaN(id)) {
     return res.status(400).json({ error: 'Invalid ID format.' });
@@ -132,7 +133,7 @@ router.put('/api/states/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.delete('/api/states/:id', async (req: Request, res: Response) => {
+router.delete('/api/states/:id', requireAdmin, async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   if (Number.isNaN(id)) {
     return res.status(400).json({ error: 'Invalid ID format.' });

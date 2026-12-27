@@ -1,10 +1,11 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { locationService } from '../services/locationService';
 
 const router = Router();
 
 // POST /api/location/update-visited
-router.post('/api/location/update-visited', async (req: Request, res: Response) => {
+router.post('/api/location/update-visited', requireAdmin, async (req: Request, res: Response) => {
   const { city, state, country } = req.body;
 
   try {

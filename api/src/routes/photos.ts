@@ -1,21 +1,13 @@
+import { authenticateRequest, requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { photoService } from '../services/photoService';
 import { db } from '../db';
-import { authenticateRequest } from '../utils/authUtil';
 import formidable from 'formidable';
 
 const router = Router();
 
 // GET /api/photos
-router.get('/api/photos', async (req: Request, res: Response) => {
-  const auth = req.headers.authorization;
-  const token = auth?.startsWith('Bearer ') ? auth.slice('Bearer '.length) : undefined;
-
-  // Validate token (placeholder logic preserved)
-  if (!token || token !== 'your-secure-token') {
-    return res.status(403).json({ error: 'Unauthorized access' });
-  }
-
+router.get('/api/photos', requireAdmin, async (req: Request, res: Response) => {
   try {
     const result = await photoService.getPhotos();
     return res.status(200).json(result);
@@ -102,7 +94,7 @@ router.get('/api/photos/map', async (req: Request, res: Response) => {
 });
 
 // GET /api/photos/all
-router.get('/api/photos/all', async (req: Request, res: Response) => {
+router.get('/api/photos/all', requireAdmin, async (req: Request, res: Response) => {
   try {
     const page = req.query.page ? Number(req.query.page) : 1;
     const limit = req.query.limit ? Number(req.query.limit) : 25;
@@ -160,7 +152,7 @@ router.get('/api/photos/:entityType/:entityId', async (req: Request, res: Respon
 // ...existing code...
 
 // POST /api/photos/suggest-titles
-router.post('/api/photos/suggest-titles', async (req: Request, res: Response) => {
+router.post('/api/photos/suggest-titles', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { imageBase64, imageUrl, mimeType, hints } = req.body || {};
 
@@ -198,46 +190,47 @@ router.post('/api/photos/suggest-titles', async (req: Request, res: Response) =>
 });
 
 // POST /api/photos/add/:entityType/:entityId
-router.post('/api/photos/add/:entityType/:entityId', async (req: Request, res: Response) => {
-  const { entityType, entityId } = req.params;
+router.post(
+  '/api/photos/add/:entityType/:entityId',
+  requireAdmin,
+  async (req: Request, res: Response) => {
+    const { entityType, entityId } = req.params;
 
-  if (!entityType || !entityId || Number.isNaN(Number(entityId))) {
-    return res.status(400).json({ error: 'Invalid entityType or entityId' });
-  }
-
-  const { url, userId, caption } = req.body;
-
-  try {
-    const result = await photoService.addPhotoByEntity({
-      entityType,
-      entityId: Number(entityId),
-      url,
-      userId,
-      caption,
-    });
-
-    return res.status(201).json({
-      message: 'Photo added successfully.',
-      id: result.id,
-    });
-  } catch (error) {
-    console.error('Failed to add photo:', error);
-    const message = error instanceof Error ? error.message : 'Failed to add photo';
-
-    if (message.includes('Invalid') || message.includes('Missing')) {
-      return res.status(400).json({ error: message });
+    if (!entityType || !entityId || Number.isNaN(Number(entityId))) {
+      return res.status(400).json({ error: 'Invalid entityType or entityId' });
     }
 
-    return res.status(500).json({ error: message });
+    const { url, caption } = req.body;
+
+    try {
+      const result = await photoService.addPhotoByEntity({
+        entityType,
+        entityId: Number(entityId),
+        url,
+        userId: String(res.locals.actor.id),
+        caption,
+      });
+
+      return res.status(201).json({
+        message: 'Photo added successfully.',
+        id: result.id,
+      });
+    } catch (error) {
+      console.error('Failed to add photo:', error);
+      const message = error instanceof Error ? error.message : 'Failed to add photo';
+
+      if (message.includes('Invalid') || message.includes('Missing')) {
+        return res.status(400).json({ error: message });
+      }
+
+      return res.status(500).json({ error: message });
+    }
   }
-});
+);
 
 // POST /api/photos/bulk/add
-router.post('/api/photos/bulk/add', async (req: Request, res: Response) => {
+router.post('/api/photos/bulk/add', requireAdmin, async (req: Request, res: Response) => {
   try {
-    const payload = await authenticateRequest(req, res);
-    if (!payload) return;
-
     const { entityType, entityId, photos } = req.body;
 
     if (!entityType || !entityId || !photos) {
@@ -248,7 +241,7 @@ router.post('/api/photos/bulk/add', async (req: Request, res: Response) => {
       entityType,
       entityId,
       photos,
-      userId: String(payload.id),
+      userId: String(res.locals.actor.id),
     });
 
     return res.status(201).json({ message: 'Photos added successfully' });
@@ -297,7 +290,7 @@ router.delete('/api/photos/bulk/remove', async (req: Request, res: Response) => 
 });
 
 // GET /api/photos/search
-router.get('/api/photos/search', async (req: Request, res: Response) => {
+router.get('/api/photos/search', requireAdmin, async (req: Request, res: Response) => {
   try {
     const rawFolder = req.query.folder;
     const folder = (
@@ -348,7 +341,7 @@ router.get('/api/photos/search', async (req: Request, res: Response) => {
 });
 
 // POST /api/photos/upload
-router.post('/api/photos/upload', async (req: Request, res: Response) => {
+router.post('/api/photos/upload', requireAdmin, async (req: Request, res: Response) => {
   const reqId = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   console.log(`[${reqId}] ▶ POST /api/photos/upload received`);
   try {
@@ -477,14 +470,13 @@ router.post('/api/photos/upload', async (req: Request, res: Response) => {
 });
 
 // POST /api/photos/add — add a Cloudinary photo to the database
-router.post('/api/photos/add', async (req: Request, res: Response) => {
+router.post('/api/photos/add', requireAdmin, async (req: Request, res: Response) => {
   const {
     photo_id,
     url,
     caption,
     city_id,
     attraction_id,
-    user_id,
     latitude,
     longitude,
     tags,
@@ -505,7 +497,7 @@ router.post('/api/photos/add', async (req: Request, res: Response) => {
       caption,
       city_id,
       attraction_id,
-      user_id: user_id != null ? Number(user_id) : undefined,
+      user_id: res.locals.actor.id,
       latitude: latitude != null ? Number(latitude) : undefined,
       longitude: longitude != null ? Number(longitude) : undefined,
       country_id: country_id != null ? Number(country_id) : undefined,
@@ -523,7 +515,7 @@ router.post('/api/photos/add', async (req: Request, res: Response) => {
 });
 
 // PATCH /api/photos/:id
-router.patch('/api/photos/:id', async (req: Request, res: Response) => {
+router.patch('/api/photos/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   if (!id || Number.isNaN(Number(id))) {
@@ -559,45 +551,49 @@ router.patch('/api/photos/:id', async (req: Request, res: Response) => {
 });
 
 // DELETE /api/photos/remove/:entityType/:entityId
-router.delete('/api/photos/remove/:entityType/:entityId', async (req: Request, res: Response) => {
-  const { entityType, entityId } = req.params;
+router.delete(
+  '/api/photos/remove/:entityType/:entityId',
+  requireAdmin,
+  async (req: Request, res: Response) => {
+    const { entityType, entityId } = req.params;
 
-  if (!entityType || !entityId || Number.isNaN(Number(entityId))) {
-    return res.status(400).json({ error: 'Invalid entityType or entityId' });
-  }
-
-  const { photoId } = req.body;
-
-  if (!photoId) {
-    return res.status(400).json({ error: 'Missing required field: photoId.' });
-  }
-
-  try {
-    await photoService.removePhoto({
-      entityType,
-      entityId: Number(entityId),
-      photoId,
-    });
-
-    return res.status(200).json({ message: 'Photo removed successfully.' });
-  } catch (error) {
-    console.error('Failed to remove photo:', error);
-    const message = error instanceof Error ? error.message : 'Failed to remove photo';
-
-    if (
-      message.includes('Invalid') ||
-      message.includes('Missing') ||
-      message.includes('not found')
-    ) {
-      return res.status(message.includes('not found') ? 404 : 400).json({ error: message });
+    if (!entityType || !entityId || Number.isNaN(Number(entityId))) {
+      return res.status(400).json({ error: 'Invalid entityType or entityId' });
     }
 
-    return res.status(500).json({ error: message });
+    const { photoId } = req.body;
+
+    if (!photoId) {
+      return res.status(400).json({ error: 'Missing required field: photoId.' });
+    }
+
+    try {
+      await photoService.removePhoto({
+        entityType,
+        entityId: Number(entityId),
+        photoId,
+      });
+
+      return res.status(200).json({ message: 'Photo removed successfully.' });
+    } catch (error) {
+      console.error('Failed to remove photo:', error);
+      const message = error instanceof Error ? error.message : 'Failed to remove photo';
+
+      if (
+        message.includes('Invalid') ||
+        message.includes('Missing') ||
+        message.includes('not found')
+      ) {
+        return res.status(message.includes('not found') ? 404 : 400).json({ error: message });
+      }
+
+      return res.status(500).json({ error: message });
+    }
   }
-});
+);
 
 // DELETE /api/photos/:id — delete a photo by DB id (removes from S3 and database)
-router.delete('/api/photos/:id', async (req: Request, res: Response) => {
+router.delete('/api/photos/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   if (!id || Number.isNaN(Number(id))) {

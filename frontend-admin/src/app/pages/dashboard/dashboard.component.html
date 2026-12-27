@@ -185,7 +185,10 @@
         @if (currentUser(); as user) {
           <span class="username">{{ user.username }}</span>
         }
-        <button class="logout-btn" (click)="logout()">Sign Out</button>
+        @if (logoutError()) {
+          <span role="alert">{{ logoutError() }}</span>
+        }
+        <button class="logout-btn" (click)="logout()" [disabled]="signingOut()">Sign Out</button>
       </div>
     </header>
 

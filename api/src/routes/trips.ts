@@ -1,3 +1,4 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { tripService } from '../services/tripService';
 
@@ -19,7 +20,7 @@ router.get('/api/trips', async (_req: Request, res: Response) => {
 /**
  * POST /api/trips
  */
-router.post('/api/trips', async (req: Request, res: Response) => {
+router.post('/api/trips', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { name, notes, plan } = req.body ?? {};
 
@@ -78,7 +79,7 @@ router.get('/api/trips/:id', async (req: Request, res: Response) => {
 /**
  * PUT /api/trips/:id
  */
-router.put('/api/trips/:id', async (req: Request, res: Response) => {
+router.put('/api/trips/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
@@ -96,7 +97,7 @@ router.put('/api/trips/:id', async (req: Request, res: Response) => {
 /**
  * DELETE /api/trips/:id
  */
-router.delete('/api/trips/:id', async (req: Request, res: Response) => {
+router.delete('/api/trips/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {

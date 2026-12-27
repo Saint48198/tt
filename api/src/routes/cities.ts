@@ -1,3 +1,4 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { cityService, DuplicateCityError } from '../services/cityService';
 
@@ -41,7 +42,7 @@ router.get('/api/cities', async (req: Request, res: Response) => {
 });
 
 // POST /api/cities
-router.post('/api/cities', async (req: Request, res: Response) => {
+router.post('/api/cities', requireAdmin, async (req: Request, res: Response) => {
   const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = req.body;
 
   if (!name || !lat || !lng || !country_id) {
@@ -93,7 +94,7 @@ router.get('/api/cities/:id', async (req: Request, res: Response) => {
 });
 
 // PUT /api/cities/:id
-router.put('/api/cities/:id', async (req: Request, res: Response) => {
+router.put('/api/cities/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = req.body;
 
@@ -129,7 +130,7 @@ router.put('/api/cities/:id', async (req: Request, res: Response) => {
 });
 
 // DELETE /api/cities/:id
-router.delete('/api/cities/:id', async (req: Request, res: Response) => {
+router.delete('/api/cities/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
@@ -161,7 +162,7 @@ router.get('/api/cities/:id/aliases', async (req: Request, res: Response) => {
 });
 
 // POST /api/cities/:id/aliases
-router.post('/api/cities/:id/aliases', async (req: Request, res: Response) => {
+router.post('/api/cities/:id/aliases', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const { alias } = req.body;
 
@@ -188,18 +189,22 @@ router.post('/api/cities/:id/aliases', async (req: Request, res: Response) => {
 });
 
 // DELETE /api/cities/:cityId/aliases/:aliasId
-router.delete('/api/cities/:cityId/aliases/:aliasId', async (req: Request, res: Response) => {
-  const { aliasId } = req.params;
-  try {
-    const result = await cityService.removeAlias(aliasId);
-    if (!result.success) {
-      return res.status(404).json({ error: 'Alias not found.' });
+router.delete(
+  '/api/cities/:cityId/aliases/:aliasId',
+  requireAdmin,
+  async (req: Request, res: Response) => {
+    const { aliasId } = req.params;
+    try {
+      const result = await cityService.removeAlias(aliasId);
+      if (!result.success) {
+        return res.status(404).json({ error: 'Alias not found.' });
+      }
+      return res.status(200).json({ success: true });
+    } catch (error) {
+      console.error('Failed to remove alias:', error);
+      return res.status(500).json({ error: 'Failed to remove alias.' });
     }
-    return res.status(200).json({ success: true });
-  } catch (error) {
-    console.error('Failed to remove alias:', error);
-    return res.status(500).json({ error: 'Failed to remove alias.' });
   }
-});
+);
 
 export default router;

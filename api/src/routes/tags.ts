@@ -1,3 +1,4 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import axios from 'axios';
 import { tagService } from '../services/tagService';
@@ -113,7 +114,7 @@ router.get('/api/tags', async (req: Request, res: Response) => {
 });
 
 // POST /api/tags
-router.post('/api/tags', async (req: Request, res: Response) => {
+router.post('/api/tags', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { tags } = req.body;
 
@@ -129,7 +130,7 @@ router.post('/api/tags', async (req: Request, res: Response) => {
 });
 
 // POST /api/tags/sync
-router.post('/api/tags/sync', async (_req: Request, res: Response) => {
+router.post('/api/tags/sync', requireAdmin, async (_req: Request, res: Response) => {
   try {
     const result = await tagService.syncTagsFromCloudinary();
 
@@ -150,7 +151,7 @@ router.post('/api/tags/sync', async (_req: Request, res: Response) => {
 });
 
 // POST /api/tags/suggest
-router.post('/api/tags/suggest', async (req: Request, res: Response) => {
+router.post('/api/tags/suggest', requireAdmin, async (req: Request, res: Response) => {
   try {
     const { imageBase64, imageUrl } = req.body || {};
 
@@ -195,7 +196,7 @@ router.post('/api/tags/suggest', async (req: Request, res: Response) => {
 });
 
 // POST /api/tags/cleanup
-router.post('/api/tags/cleanup', async (_req: Request, res: Response) => {
+router.post('/api/tags/cleanup', requireAdmin, async (_req: Request, res: Response) => {
   try {
     const result = await tagService.cleanupTags();
     return res.status(200).json({
@@ -211,7 +212,7 @@ router.post('/api/tags/cleanup', async (_req: Request, res: Response) => {
 
 // POST /api/tags/merge
 // Body: { fromId?, fromName?, toId?, toName?, createTarget?: boolean, dryRun?: boolean }
-router.post('/api/tags/merge', async (req: Request, res: Response) => {
+router.post('/api/tags/merge', requireAdmin, async (req: Request, res: Response) => {
   const { fromId, fromName, toId, toName, createTarget, dryRun } = req.body || {};
 
   if (!fromId && !fromName) {

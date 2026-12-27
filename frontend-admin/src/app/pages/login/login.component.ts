@@ -39,14 +39,16 @@ export class LoginComponent {
       .login(username, password)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => {
+        next: async () => {
           // Check if user has admin role
           if (this.authService.hasRole('admin')) {
             const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
             this.router.navigateByUrl(returnUrl);
           } else {
-            this.authService.logout();
-            this.errorMessage = 'Access denied. Admin privileges required.';
+            const signedOut = await this.authService.logout();
+            this.errorMessage = signedOut
+              ? 'Access denied. Admin privileges required.'
+              : 'Access denied. ' + this.authService.logoutError();
             this.isLoading = false;
           }
         },

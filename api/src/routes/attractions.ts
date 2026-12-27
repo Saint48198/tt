@@ -1,3 +1,4 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { attractionService } from '../services/attractionService';
 
@@ -15,7 +16,7 @@ router.get('/api/attraction-types', async (_req: Request, res: Response) => {
 });
 
 // POST /api/attraction-types
-router.post('/api/attraction-types', async (req: Request, res: Response) => {
+router.post('/api/attraction-types', requireAdmin, async (req: Request, res: Response) => {
   const { name } = req.body;
   if (!name || !name.trim()) {
     return res.status(400).json({ error: 'Name is required.' });
@@ -31,7 +32,7 @@ router.post('/api/attraction-types', async (req: Request, res: Response) => {
 });
 
 // PUT /api/attraction-types/:id
-router.put('/api/attraction-types/:id', async (req: Request, res: Response) => {
+router.put('/api/attraction-types/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const { name } = req.body;
   if (!name || !name.trim()) {
@@ -51,7 +52,7 @@ router.put('/api/attraction-types/:id', async (req: Request, res: Response) => {
 });
 
 // DELETE /api/attraction-types/:id
-router.delete('/api/attraction-types/:id', async (req: Request, res: Response) => {
+router.delete('/api/attraction-types/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   try {
     const result = await attractionService.deleteAttractionType(Number(id));
@@ -111,7 +112,7 @@ router.get('/api/attractions', async (req: Request, res: Response) => {
 });
 
 // POST /api/attractions
-router.post('/api/attractions', async (req: Request, res: Response) => {
+router.post('/api/attractions', requireAdmin, async (req: Request, res: Response) => {
   const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
     req.body;
 
@@ -165,7 +166,7 @@ router.get('/api/attractions/:id', async (req: Request, res: Response) => {
 });
 
 // PUT /api/attractions/:id
-router.put('/api/attractions/:id', async (req: Request, res: Response) => {
+router.put('/api/attractions/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
     req.body;
@@ -202,7 +203,7 @@ router.put('/api/attractions/:id', async (req: Request, res: Response) => {
   }
 });
 // DELETE /api/attractions/:id
-router.delete('/api/attractions/:id', async (req: Request, res: Response) => {
+router.delete('/api/attractions/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
@@ -234,7 +235,7 @@ router.get('/api/attractions/:id/aliases', async (req: Request, res: Response) =
 });
 
 // POST /api/attractions/:id/aliases
-router.post('/api/attractions/:id/aliases', async (req: Request, res: Response) => {
+router.post('/api/attractions/:id/aliases', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const { alias } = req.body;
 
@@ -263,6 +264,7 @@ router.post('/api/attractions/:id/aliases', async (req: Request, res: Response) 
 // DELETE /api/attractions/:attractionId/aliases/:aliasId
 router.delete(
   '/api/attractions/:attractionId/aliases/:aliasId',
+  requireAdmin,
   async (req: Request, res: Response) => {
     const { aliasId } = req.params;
     try {

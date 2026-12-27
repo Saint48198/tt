@@ -1,3 +1,4 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { roleService } from '../services/roleService';
 import { handleApiError } from '../utils/errorHandler';
@@ -7,7 +8,7 @@ const router = Router();
 /**
  * GET /api/roles
  */
-router.get('/api/roles', async (_req: Request, res: Response) => {
+router.get('/api/roles', requireAdmin, async (_req: Request, res: Response) => {
   try {
     const result = await roleService.getAllRoles();
     return res.status(200).json(result.roles);
@@ -19,7 +20,7 @@ router.get('/api/roles', async (_req: Request, res: Response) => {
 /**
  * POST /api/roles
  */
-router.post('/api/roles', async (req: Request, res: Response) => {
+router.post('/api/roles', requireAdmin, async (req: Request, res: Response) => {
   const { name } = req.body;
 
   try {
@@ -34,7 +35,7 @@ router.post('/api/roles', async (req: Request, res: Response) => {
   }
 });
 
-router.all('/api/roles', (_req: Request, res: Response) => {
+router.all('/api/roles', requireAdmin, (_req: Request, res: Response) => {
   res.setHeader('Allow', 'GET, POST');
   return res.status(405).end('Method Not Allowed');
 });
@@ -42,7 +43,7 @@ router.all('/api/roles', (_req: Request, res: Response) => {
 /**
  * GET /api/roles/:id
  */
-router.get('/api/roles/:id', async (req: Request, res: Response) => {
+router.get('/api/roles/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   if (!id) {
@@ -65,7 +66,7 @@ router.get('/api/roles/:id', async (req: Request, res: Response) => {
 /**
  * PUT /api/roles/:id
  */
-router.put('/api/roles/:id', async (req: Request, res: Response) => {
+router.put('/api/roles/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
   const { name } = req.body;
 
@@ -89,7 +90,7 @@ router.put('/api/roles/:id', async (req: Request, res: Response) => {
 /**
  * DELETE /api/roles/:id
  */
-router.delete('/api/roles/:id', async (req: Request, res: Response) => {
+router.delete('/api/roles/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   if (!id) {
@@ -109,7 +110,7 @@ router.delete('/api/roles/:id', async (req: Request, res: Response) => {
   }
 });
 
-router.all('/api/roles/:id', (req: Request, res: Response) => {
+router.all('/api/roles/:id', requireAdmin, (req: Request, res: Response) => {
   res.setHeader('Allow', 'GET, PUT, DELETE');
   return res.status(405).end(`Method ${req.method} Not Allowed`);
 });

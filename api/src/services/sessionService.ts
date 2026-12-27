@@ -1,9 +1,7 @@
-import jwt from 'jsonwebtoken';
+import { generateToken } from '../utils/jwt';
 import { db } from '../db';
 import { verifyUser } from '../utils/verifyUser';
 import { Role } from '@shared/types';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'your_jwt_secret';
 
 interface LoginRequest {
   username: string;
@@ -27,40 +25,6 @@ class SessionService {
       SessionService.instance = new SessionService();
     }
     return SessionService.instance;
-  }
-
-  /**
-   * Check if session is valid by verifying JWT signature
-   */
-  public isSessionValid(token: string): {
-    valid: boolean;
-    error?: string;
-    decoded?: unknown;
-  } {
-    if (!JWT_SECRET) {
-      return { valid: false, error: 'JWT_SECRET is not set' };
-    }
-
-    try {
-      const decoded = jwt.verify(token, JWT_SECRET);
-      return { valid: true, decoded };
-    } catch (error: unknown) {
-      if (error instanceof Error) {
-        return { valid: false, error: error.message };
-      }
-      return { valid: false, error: 'Unknown error' };
-    }
-  }
-
-  /**
-   * Verify if a token exists in the database
-   */
-  public async verifyTokenExists(token: string): Promise<boolean> {
-    const row = await db.get<{ count: string }>(
-      'SELECT COUNT(*) AS count FROM user_tokens WHERE token = $1',
-      [token]
-    );
-    return row ? Number(row.count) > 0 : false;
   }
 
   /**
@@ -95,12 +59,8 @@ class SessionService {
       )
     ).map((role: { name: string }) => role.name);
 
-    if (!JWT_SECRET) {
-      throw new Error('Server configuration error: JWT_SECRET not set');
-    }
-
     const payload = { id: user.id, username: user.username, email: user.email, roles };
-    const token = jwt.sign(payload, JWT_SECRET);
+    const token = generateToken(payload);
 
     await db.run('INSERT INTO user_tokens (user_id, token) VALUES ($1, $2)', [user.id, token]);
 
@@ -110,20 +70,10 @@ class SessionService {
   /**
    * Logout user by revoking token
    */
-  public async logout(token: string): Promise<{ success: boolean }> {
-    if (!token) {
-      throw new Error('Token missing');
-    }
-    const result = await db.run('DELETE FROM user_tokens WHERE token = $1', [token]);
-    if (result.rowCount === 0) {
-      throw new Error('Invalid or already logged out');
-    }
-    return { success: true };
+  public async logout(token: string): Promise<void> {
+    // Retrying after a lost response is safe even if the session is already gone.
+    await db.run('DELETE FROM user_tokens WHERE token = $1', [token]);
   }
 }
 
 export const sessionService = SessionService.getInstance();
-
-export function isSessionValid(token: string) {
-  return sessionService.isSessionValid(token);
-}

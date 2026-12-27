@@ -1,3 +1,4 @@
+import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
 import { checkInService } from '../services/checkInService';
 import { isUUID } from 'validator';
@@ -5,7 +6,7 @@ import { isUUID } from 'validator';
 const router = Router();
 
 // GET /api/check-ins  (optional ?userId=)
-router.get('/api/check-ins', async (req: Request, res: Response) => {
+router.get('/api/check-ins', requireAdmin, async (req: Request, res: Response) => {
   // userId can be string | string[] | undefined
   const rawUserId = req.query.userId;
   const userId = Array.isArray(rawUserId) ? rawUserId[0] : rawUserId;
@@ -23,7 +24,7 @@ router.get('/api/check-ins', async (req: Request, res: Response) => {
 });
 
 // DELETE /api/check-ins?id=...
-router.delete('/api/check-ins', async (req: Request, res: Response) => {
+router.delete('/api/check-ins', requireAdmin, async (req: Request, res: Response) => {
   const rawId = req.query.id;
   const id = Array.isArray(rawId) ? rawId[0] : rawId;
 
@@ -46,7 +47,7 @@ router.delete('/api/check-ins', async (req: Request, res: Response) => {
 });
 
 // GET /api/check-ins/messages?id=<uuid>
-router.get('/api/check-ins/messages', async (req: Request, res: Response) => {
+router.get('/api/check-ins/messages', requireAdmin, async (req: Request, res: Response) => {
   const rawId = req.query.id;
   const id = Array.isArray(rawId) ? rawId[0] : rawId;
 
@@ -64,7 +65,7 @@ router.get('/api/check-ins/messages', async (req: Request, res: Response) => {
 });
 
 // POST /api/check-ins/messages
-router.post('/api/check-ins/messages', async (req: Request, res: Response) => {
+router.post('/api/check-ins/messages', requireAdmin, async (req: Request, res: Response) => {
   const { checkInId, userId, message } = req.body;
 
   if (!checkInId || !userId || !message) {

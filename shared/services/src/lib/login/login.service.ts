@@ -1,7 +1,7 @@
 // shared/services/auth.service.ts
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, BehaviorSubject, tap } from 'rxjs';
+import { Observable, BehaviorSubject, firstValueFrom, tap } from 'rxjs';
 
 export interface LoginResponse {
   message: string;
@@ -51,7 +51,26 @@ export class AuthService {
       );
   }
 
-  logout(): void {
+  readonly signingOut = signal(false);
+  readonly logoutError = signal('');
+
+  async logout(): Promise<boolean> {
+    if (this.signingOut()) return false;
+    this.signingOut.set(true);
+    this.logoutError.set('');
+    try {
+      await firstValueFrom(this.http.post('/api/logout', {}, { withCredentials: true }));
+      this.clearSession();
+      return true;
+    } catch {
+      this.logoutError.set('Sign out failed. Please try again.');
+      return false;
+    } finally {
+      this.signingOut.set(false);
+    }
+  }
+
+  private clearSession(): void {
     localStorage.removeItem('auth_token');
     this.currentUserSubject.next(null);
   }
@@ -81,7 +100,7 @@ export class AuthService {
       const payload = JSON.parse(atob(token.split('.')[1])) as UserPayload;
       this.currentUserSubject.next(payload);
     } catch {
-      this.logout();
+      this.clearSession();
     }
   }
 }
