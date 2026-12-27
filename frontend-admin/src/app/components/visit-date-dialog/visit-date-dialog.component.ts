@@ -1,24 +1,12 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { provideNativeDateAdapter } from '@angular/material/core';
 import { MatDatepicker, MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-
-const MONTH_YEAR: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit' };
-const MONTH_YEAR_FORMATS = {
-  // Not used: the date is picked, because typed months are not parsed reliably.
-  parse: { dateInput: null },
-  display: {
-    dateInput: MONTH_YEAR,
-    monthYearLabel: { year: 'numeric', month: 'short' },
-    dateA11yLabel: { year: 'numeric', month: 'long' },
-    monthYearA11yLabel: { year: 'numeric', month: 'long' },
-  },
-};
+import { provideMonthYearDates } from '../../utils/month-year-date';
 
 export interface VisitDateDialogData {
   name: string;
@@ -47,7 +35,7 @@ export interface VisitDateDialogResult {
   templateUrl: './visit-date-dialog.component.html',
   styleUrl: './visit-date-dialog.component.scss',
   // On the component itself, because the calendar opens outside the dialog.
-  providers: [provideNativeDateAdapter(MONTH_YEAR_FORMATS)],
+  providers: [provideMonthYearDates()],
 })
 export class VisitDateDialogComponent {
   private readonly dialogRef =

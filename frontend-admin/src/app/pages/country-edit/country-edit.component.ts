@@ -17,7 +17,6 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDatepickerModule, MatDatepicker } from '@angular/material/datepicker';
-import { MatNativeDateModule, MAT_DATE_FORMATS } from '@angular/material/core';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatSelectModule } from '@angular/material/select';
@@ -26,20 +25,11 @@ import { escapeHtml, MapComponent, MapCoordinates, MapMarker } from '@shared/com
 import { HasUnsavedChanges } from '@shared/services';
 import { CoordinatePickerLinkComponent } from '../../components/coordinate-picker-link/coordinate-picker-link.component';
 import { WorldRegion, WorldSubRegion } from '@shared/types';
+import { provideMonthYearDates } from '../../utils/month-year-date';
 import { CountriesService } from '../../services/countries.service';
 import { GeocodeService } from '../../services/geocode.service';
 import { WorldRegionsService } from '../../services/world-regions.service';
 import type { Country, CountryAlias } from '../../interfaces';
-
-const MONTH_YEAR_FORMATS = {
-  parse: { dateInput: 'MM/YYYY' },
-  display: {
-    dateInput: { year: 'numeric', month: '2-digit' } as Intl.DateTimeFormatOptions,
-    monthYearLabel: { year: 'numeric', month: 'short' } as Intl.DateTimeFormatOptions,
-    dateA11yLabel: { year: 'numeric', month: 'long' } as Intl.DateTimeFormatOptions,
-    monthYearA11yLabel: { year: 'numeric', month: 'long' } as Intl.DateTimeFormatOptions,
-  },
-};
 
 @Component({
   standalone: true,
@@ -55,7 +45,6 @@ const MONTH_YEAR_FORMATS = {
     MatProgressSpinnerModule,
     MatSnackBarModule,
     MatDatepickerModule,
-    MatNativeDateModule,
     MatTooltipModule,
     MatChipsModule,
     MatSelectModule,
@@ -65,7 +54,7 @@ const MONTH_YEAR_FORMATS = {
   ],
   templateUrl: './country-edit.component.html',
   styleUrl: './country-edit.component.scss',
-  providers: [{ provide: MAT_DATE_FORMATS, useValue: MONTH_YEAR_FORMATS }],
+  providers: [provideMonthYearDates()],
 })
 export class CountryEditComponent implements OnInit, HasUnsavedChanges {
   private readonly fb = inject(FormBuilder);

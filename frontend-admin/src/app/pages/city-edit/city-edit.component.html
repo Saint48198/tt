@@ -125,7 +125,7 @@
             matInput
             [matDatepicker]="lastVisitedPicker"
             formControlName="last_visited"
-            placeholder="YYYY-MM"
+            placeholder="MM/YYYY"
           />
           <mat-datepicker-toggle matIconSuffix [for]="lastVisitedPicker"></mat-datepicker-toggle>
           <mat-datepicker
@@ -133,6 +133,9 @@
             startView="multi-year"
             (monthSelected)="onMonthSelected($event, lastVisitedPicker)"
           ></mat-datepicker>
+          @if (form.get('last_visited')?.hasError('matDatepickerParse')) {
+            <mat-error>Enter a month and year, such as 05/2024</mat-error>
+          }
         </mat-form-field>
 
         <div class="wiki-field-with-action">

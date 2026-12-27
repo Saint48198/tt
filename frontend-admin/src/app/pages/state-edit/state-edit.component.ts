@@ -18,21 +18,11 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDatepickerModule, MatDatepicker } from '@angular/material/datepicker';
-import { MatNativeDateModule, MAT_DATE_FORMATS } from '@angular/material/core';
 import { HasUnsavedChanges } from '@shared/services';
+import { provideMonthYearDates } from '../../utils/month-year-date';
 import { StatesService } from '../../services/states.service';
 import { CountriesService } from '../../services/countries.service';
 import { State, Country } from '../../interfaces';
-
-const MONTH_YEAR_FORMATS = {
-  parse: { dateInput: 'MM/YYYY' },
-  display: {
-    dateInput: { year: 'numeric', month: '2-digit' } as Intl.DateTimeFormatOptions,
-    monthYearLabel: { year: 'numeric', month: 'short' } as Intl.DateTimeFormatOptions,
-    dateA11yLabel: { year: 'numeric', month: 'long' } as Intl.DateTimeFormatOptions,
-    monthYearA11yLabel: { year: 'numeric', month: 'long' } as Intl.DateTimeFormatOptions,
-  },
-};
 
 @Component({
   standalone: true,
@@ -49,11 +39,10 @@ const MONTH_YEAR_FORMATS = {
     MatProgressSpinnerModule,
     MatSnackBarModule,
     MatDatepickerModule,
-    MatNativeDateModule,
   ],
   templateUrl: './state-edit.component.html',
   styleUrl: './state-edit.component.scss',
-  providers: [{ provide: MAT_DATE_FORMATS, useValue: MONTH_YEAR_FORMATS }],
+  providers: [provideMonthYearDates()],
 })
 export class StateEditComponent implements OnInit, HasUnsavedChanges {
   private readonly fb = inject(FormBuilder);

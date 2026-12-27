@@ -19,7 +19,6 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDatepickerModule, MatDatepicker } from '@angular/material/datepicker';
-import { MatNativeDateModule, MAT_DATE_FORMATS } from '@angular/material/core';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { EMPTY, forkJoin, of, Subject } from 'rxjs';
@@ -27,6 +26,7 @@ import { switchMap, tap, catchError } from 'rxjs/operators';
 import { escapeHtml, MapComponent, MapCoordinates, MapMarker } from '@shared/components';
 import { CoordinatePickerLinkComponent } from '../../components/coordinate-picker-link/coordinate-picker-link.component';
 import { PhotoGalleryComponent } from '../../components/photo-gallery/photo-gallery.component';
+import { provideMonthYearDates } from '../../utils/month-year-date';
 import { AttractionsService } from '../../services/attractions.service';
 import { CountriesService } from '../../services/countries.service';
 import { StatesService } from '../../services/states.service';
@@ -38,16 +38,6 @@ interface StateRequest {
   countryId: number | null;
   selectedIds: number[];
 }
-
-const MONTH_YEAR_FORMATS = {
-  parse: { dateInput: 'MM/YYYY' },
-  display: {
-    dateInput: { year: 'numeric', month: '2-digit' } as Intl.DateTimeFormatOptions,
-    monthYearLabel: { year: 'numeric', month: 'short' } as Intl.DateTimeFormatOptions,
-    dateA11yLabel: { year: 'numeric', month: 'long' } as Intl.DateTimeFormatOptions,
-    monthYearA11yLabel: { year: 'numeric', month: 'long' } as Intl.DateTimeFormatOptions,
-  },
-};
 
 @Component({
   standalone: true,
@@ -65,7 +55,6 @@ const MONTH_YEAR_FORMATS = {
     MatProgressSpinnerModule,
     MatSnackBarModule,
     MatDatepickerModule,
-    MatNativeDateModule,
     MatTooltipModule,
     MatDialogModule,
     MapComponent,
@@ -74,7 +63,7 @@ const MONTH_YEAR_FORMATS = {
   ],
   templateUrl: './attraction-edit.component.html',
   styleUrl: './attraction-edit.component.scss',
-  providers: [{ provide: MAT_DATE_FORMATS, useValue: MONTH_YEAR_FORMATS }],
+  providers: [provideMonthYearDates()],
 })
 export class AttractionEditComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
