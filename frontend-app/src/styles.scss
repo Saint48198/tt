@@ -57,3 +57,119 @@ app-root {
   height: 100vh;
   height: 100dvh;
 }
+
+// Only the main app adapts the shared header, footer and full-screen maps.
+@media (max-width: 767px) {
+  .app-shell {
+    lib-header .header-content {
+      flex-wrap: wrap;
+      padding-block: max(0.375rem, env(safe-area-inset-top)) 0.375rem;
+    }
+
+    .logo .logo-text {
+      font-size: 1.125rem;
+    }
+
+    .login-link,
+    .user-menu-trigger {
+      box-sizing: border-box;
+      min-height: 44px;
+      padding: 0.25rem 0.75rem;
+    }
+
+    .header .user-menu-dropdown {
+      right: 0;
+      max-width: calc(100vw - 2 * var(--app-page-gutter));
+      max-height: calc(100dvh - 4rem);
+      overflow-y: auto;
+      overflow-wrap: anywhere;
+    }
+
+    lib-header .header-content .nav {
+      order: 1;
+      justify-content: space-between;
+      flex-basis: 100%;
+      gap: 0;
+      flex-wrap: wrap;
+
+      a {
+        flex: 1 0 auto;
+        display: grid;
+        place-items: center;
+        min-height: 44px;
+        padding: 0 0.25rem;
+        font-size: 0.875rem;
+      }
+    }
+
+    lib-footer .footer {
+      padding-block: 0 max(0.5rem, env(safe-area-inset-bottom));
+    }
+
+    lib-footer .footer-content {
+      gap: 0;
+      text-align: center;
+    }
+
+    lib-footer .footer-links {
+      gap: 0.5rem;
+    }
+
+    lib-footer .footer-links a {
+      padding-inline: 0.375rem;
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      color: #e2e8f0;
+    }
+
+    lib-footer .footer-copyright {
+      margin: 0;
+      font-size: 0.75rem;
+      color: #cbd5e1;
+    }
+
+    // Give Leaflet the remaining space so its controls stay clear of navigation.
+    &.landing {
+      .profile-banner,
+      .map-banner {
+        top: 0.75rem;
+        width: max-content;
+        max-width: calc(100% - 6rem);
+        padding: 0.5rem 0.75rem;
+        overflow-wrap: anywhere;
+
+        h2 {
+          font-size: 1rem;
+        }
+      }
+
+      .profile-banner--skeleton {
+        min-width: 0;
+      }
+    }
+
+    input,
+    textarea,
+    select {
+      font-size: 1rem;
+    }
+  }
+}
+
+@media (max-width: 767px) and (min-width: 540px) and (max-height: 500px) {
+  .app-shell lib-header .header-content {
+    flex-wrap: nowrap;
+
+    .nav {
+      order: 0;
+      flex-basis: auto;
+      gap: 0.5rem;
+    }
+  }
+
+  .app-shell lib-footer .footer-content {
+    flex-direction: row;
+    justify-content: space-between;
+  }
+}

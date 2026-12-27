@@ -165,8 +165,9 @@
   <!-- Country Map (shown on states, cities, attractions levels, outside loading block) -->
   @if (
     !loading() &&
-    selectedCountry() &&
-    (level() === 'states' || level() === 'cities' || level() === 'attractions')
+    (level() === 'countries' ||
+      (selectedCountry() &&
+        (level() === 'states' || level() === 'cities' || level() === 'attractions')))
   ) {
     <section class="country-map-section">
       <lib-map
@@ -178,7 +179,7 @@
         width="100%"
         [enableZoom]="true"
         [enableScrollZoom]="false"
-        [enableDrag]="level() === 'attractions'"
+        [enableDrag]="level() === 'countries' || level() === 'attractions'"
         [fitBounds]="countryMapFitBounds()"
         (overlayClick)="onOverlayClick($event)"
       >

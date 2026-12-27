@@ -385,3 +385,32 @@
     max-width: 100%;
   }
 }
+
+@media (max-width: 767px) {
+  .city-header-top {
+    padding: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+
+  .jump-links {
+    justify-content: flex-start;
+    padding: 0.25rem;
+  }
+
+  .jump-link {
+    min-height: 44px;
+    box-sizing: border-box;
+    padding-inline: 0.5rem;
+  }
+
+  .photos-header,
+  .wiki-header {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .detail-value,
+  .wiki-extract {
+    overflow-wrap: anywhere;
+  }
+}

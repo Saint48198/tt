@@ -281,3 +281,14 @@
     gap: 0.25rem;
   }
 }
+
+@media (max-width: 767px) {
+  .trip-card {
+    padding: 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  .trip-grid {
+    gap: 0.75rem;
+  }
+}

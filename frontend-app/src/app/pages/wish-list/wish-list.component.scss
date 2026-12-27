@@ -503,3 +503,31 @@ mat-select {
     margin-left: 0;
   }
 }
+
+@media (max-width: 767px) {
+  .wish-form {
+    padding: 1rem;
+  }
+
+  .filter-tabs {
+    gap: 0.375rem;
+  }
+
+  .filter-tab {
+    min-height: 44px;
+    padding-inline: 0.75rem;
+  }
+
+  .form-actions {
+    flex-wrap: wrap;
+
+    button {
+      flex: 1 1 auto;
+      min-height: 44px;
+    }
+  }
+
+  .wish-card {
+    overflow-wrap: anywhere;
+  }
+}

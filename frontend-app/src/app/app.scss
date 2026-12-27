@@ -5,8 +5,10 @@
   --app-nav-gap: clamp(0.75rem, 1.5vw, 1.5rem);
   --app-user-name-width: clamp(4rem, 10vw, 9rem);
 
-  @media (min-width: 768px) {
-    --app-compact-nav-display: flex;
+  --app-compact-nav-display: flex;
+
+  @media (max-width: 767px) {
+    --app-page-gutter: clamp(0.75rem, 4vw, 1.25rem);
   }
 }
 
@@ -63,6 +65,19 @@
     left: 0;
     right: 0;
     z-index: 1000;
+  }
+
+  @media (max-width: 767px) {
+    lib-header,
+    lib-footer {
+      position: static;
+    }
+
+    .app-main > *:not(router-outlet) {
+      flex: 1 1 0;
+      height: 100%;
+      min-height: 0;
+    }
   }
 
   // Make footer semi-transparent over the map

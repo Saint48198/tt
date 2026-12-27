@@ -338,3 +338,18 @@
     padding: 0.75rem 1rem;
   }
 }
+
+@media (max-width: 767px) {
+  .back-btn {
+    min-height: 44px;
+    margin-bottom: 1rem;
+  }
+
+  .trip-detail-page {
+    overflow-wrap: anywhere;
+  }
+
+  .plan-content {
+    min-width: 0;
+  }
+}

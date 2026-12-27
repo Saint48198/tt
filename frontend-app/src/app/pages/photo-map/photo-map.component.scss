@@ -174,8 +174,18 @@
 
 @media (max-width: 640px) {
   .map-banner {
-    top: 70px;
-    flex-direction: column;
+    flex-direction: row;
+
+    h2 {
+      flex-basis: 100%;
+      order: -1;
+      justify-content: center;
+    }
+
+    .banner-back,
+    .year-filter {
+      min-height: 44px;
+    }
     gap: 0.25rem;
     padding: 0.5rem 1rem;
   }

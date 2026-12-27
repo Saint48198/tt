@@ -8,7 +8,7 @@ import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { MapComponent } from '@shared/components';
-import { Marker } from 'leaflet';
+import { Marker, Polygon } from 'leaflet';
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { appRoutes } from '../../app.routes';
@@ -676,36 +676,119 @@ describe('Explore list and detail page navigation', () => {
     http.expectOne('/api/photos/map').flush({ photos: [] });
   });
 
-  it('opens the clicked country and loads its states', async () => {
+  it('filters country pins by region and opens the pinned country’s cities when it has no states', async () => {
     const http = TestBed.inject(HttpTestingController);
     const harness = await RouterTestingHarness.create();
-    await harness.navigateByUrl('/traveler/explore', ExploreComponent);
+    const component = await harness.navigateByUrl('/traveler/explore', ExploreComponent);
+    http.expectOne('/api/countries/visited/traveler').flush([
+      { id: 1, name: 'Gabon', abbreviation: 'GA', lat: 0, lng: 15, region: 'Africa' },
+      { id: 5, name: 'Mexico', abbreviation: 'MX', lat: 23, lng: -102, region: 'Americas' },
+      { id: 2, name: 'Canada', abbreviation: 'CA', lat: 56, lng: -106, region: 'Americas' },
+      { id: 3, name: 'Missing coordinates' },
+      { id: 4, name: 'Invalid coordinates', lat: 95, lng: 10 },
+    ]);
+    harness.detectChanges();
+    const root = requireValue(harness.routeNativeElement, 'Explore page');
+    const map = requireValue(root.querySelector('lib-map'), 'country map');
+    const list = requireValue(root.querySelector('app-entity-list'), 'country tiles');
+    expect(map.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const regions = await TestbedHarnessEnvironment.loader(harness.fixture).getHarness(
+      MatSelectHarness
+    );
+    const renderedPins = () => {
+      const mapComponent = requireValue(harness.routeDebugElement, 'Explore page').query(
+        By.directive(MapComponent)
+      ).componentInstance as MapComponent;
+      const pins: Marker[] = [];
+      requireValue(mapComponent.getMap(), 'Leaflet map').eachLayer((layer) => {
+        if (layer instanceof Marker) pins.push(layer);
+      });
+      return pins.sort((a, b) => a.getLatLng().lat - b.getLatLng().lat);
+    };
+    const coordinates = () =>
+      renderedPins().map((pin) => [pin.getLatLng().lat, pin.getLatLng().lng]);
+    const all = [
+      [0, 15],
+      [23, -102],
+      [56, -106],
+    ];
+    expect(coordinates()).toEqual(all);
+    expect(component.countryMapFitBounds()).toBe(true);
+
+    await regions.clickOptions({ text: 'Africa' });
+    expect(coordinates()).toEqual([[0, 15]]);
+    expect(component.countryMapCenter()).toEqual([0, 15]);
+    await regions.clickOptions({ text: 'All regions' });
+    expect(coordinates()).toEqual(all);
+    await regions.clickOptions({ text: 'Americas' });
+    expect(coordinates()).toEqual([
+      [23, -102],
+      [56, -106],
+    ]);
+
+    renderedPins()[1].fire('click');
     http
-      .expectOne('/api/countries/visited/traveler')
-      .flush([{ id: 2, name: 'Canada', abbreviation: 'CA' }, country]);
+      .expectOne((req) => req.url === '/api/states' && req.params.get('country_id') === '2')
+      .flush({ states: [] });
+    const cities = http.expectOne((req) => req.url === '/api/cities');
+    expect(cities.request.params.get('country_id')).toBe('2');
+    expect(cities.request.params.has('state_id')).toBe(false);
+    cities.flush({
+      cities: [{ ...first, name: 'Toronto', country_id: 2, lat: 43.65, lng: -79.38 }],
+    });
     harness.detectChanges();
 
-    const tiles = requireValue(
-      harness.routeNativeElement,
-      'harness.routeNativeElement'
-    ).querySelectorAll<HTMLElement>('app-entity-list [role="button"]');
-    const selected = Array.from(tiles).find(
-      (tile) => tile.querySelector('h3')?.textContent === country.name
-    );
-    requireValue(selected, 'selected').click();
-    harness.detectChanges();
-    expect(TestBed.inject(Location).path()).toBe('/traveler/explore/EX');
-    http
-      .expectOne((req) => req.url === '/api/states' && req.params.get('country_id') === '1')
-      .flush({ states: [state] });
-    http.expectOne('/data/us-states.geojson').flush({ type: 'FeatureCollection', features: [] });
-    harness.detectChanges();
+    expect(TestBed.inject(Location).path()).toBe('/traveler/explore/CA');
+    expect(component.level()).toBe('cities');
+    expect(root.querySelector('.explore-header h1')?.textContent?.trim()).toBe('Canada');
     expect(
-      requireValue(harness.routeNativeElement, 'harness.routeNativeElement').querySelector(
-        'app-entity-list h3'
-      )?.textContent
-    ).toBe(state.name);
+      Array.from(root.querySelectorAll('app-entity-list h3'), (title) => title.textContent?.trim())
+    ).toEqual(['Toronto']);
   });
+
+  it.each(['pin', 'tile'])(
+    'opens the selected country’s states page from its %s',
+    async (target) => {
+      const http = TestBed.inject(HttpTestingController);
+      const harness = await RouterTestingHarness.create();
+      const component = await harness.navigateByUrl('/traveler/explore', ExploreComponent);
+      http.expectOne('/api/countries/visited/traveler').flush([
+        { id: 2, name: 'Canada', abbreviation: 'CA', lat: 56, lng: -106 },
+        { ...country, lat: 35, lng: -85 },
+      ]);
+      harness.detectChanges();
+
+      const root = requireValue(harness.routeNativeElement, 'Explore page');
+      if (target === 'pin') {
+        const map = requireValue(harness.routeDebugElement, 'Explore page').query(
+          By.directive(MapComponent)
+        ).componentInstance as MapComponent;
+        const pins: Marker[] = [];
+        requireValue(map.getMap(), 'country map').eachLayer((layer) => {
+          if (layer instanceof Marker) pins.push(layer);
+        });
+        const pin = pins.find((marker) => marker.getLatLng().equals([35, -85]));
+        requireValue(pin, 'Example Country pin').fire('click');
+      } else {
+        const tiles = root.querySelectorAll<HTMLElement>('app-entity-list [role="button"]');
+        const selected = Array.from(tiles).find(
+          (tile) => tile.querySelector('h3')?.textContent === country.name
+        );
+        requireValue(selected, 'country tile').click();
+      }
+      harness.detectChanges();
+      http
+        .expectOne((req) => req.url === '/api/states' && req.params.get('country_id') === '1')
+        .flush({ states: [state] });
+      http.expectOne('/data/us-states.geojson').flush({ type: 'FeatureCollection', features: [] });
+      harness.detectChanges();
+
+      expect(TestBed.inject(Location).path()).toBe('/traveler/explore/EX');
+      expect(component.level()).toBe('states');
+      expect(root.querySelector('.explore-header h1')?.textContent?.trim()).toBe(country.name);
+      expect(root.querySelector('app-entity-list h3')?.textContent?.trim()).toBe(state.name);
+    }
+  );
 
   it.each([
     { entity: 'countries', id: country.id, name: country.name, path: '' },
@@ -830,6 +913,62 @@ describe('Explore list and detail page navigation', () => {
     await regions.clickOptions({ text: 'All regions' });
     expect(count()).toBe('Total: 3');
     expect(cards()).toHaveLength(3);
+  });
+
+  it('opens the clicked state’s cities from the country map', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/traveler/explore/EX', ExploreComponent);
+    http.expectOne('/api/countries/visited/traveler').flush([country]);
+    const other = { ...state, id: 8, name: 'Second State', abbr: 'SS' };
+    http.expectOne((req) => req.url === '/api/states').flush({ states: [state, other] });
+    http.expectOne('/data/us-states.geojson').flush({
+      type: 'FeatureCollection',
+      features: [state, other].map(({ name }, index) => {
+        const west = -90 + index * 10;
+        return {
+          type: 'Feature',
+          properties: { name },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [west, 40],
+                [west + 5, 40],
+                [west + 5, 45],
+                [west, 45],
+                [west, 40],
+              ],
+            ],
+          },
+        };
+      }),
+    });
+    harness.detectChanges();
+
+    const map = requireValue(harness.routeDebugElement, 'Explore page').query(
+      By.directive(MapComponent)
+    ).componentInstance as MapComponent;
+    const boundaries: Polygon[] = [];
+    requireValue(map.getMap(), 'state map').eachLayer((layer) => {
+      if (layer instanceof Polygon) boundaries.push(layer);
+    });
+    const selected = boundaries.find((layer) => layer.getBounds().contains([42, -78]));
+    requireValue(selected, 'Second State boundary').fire('click');
+
+    const request = http.expectOne((req) => req.url === '/api/cities');
+    expect(request.request.params.get('country_id')).toBe(String(country.id));
+    expect(request.request.params.get('state_id')).toBe(String(other.id));
+    request.flush({ cities: [{ ...first, name: 'Lake City', state_id: other.id, lng: -78 }] });
+    harness.detectChanges();
+
+    const root = requireValue(harness.routeNativeElement, 'Cities page');
+    expect(TestBed.inject(Location).path()).toBe('/traveler/explore/EX/SS');
+    expect(component.level()).toBe('cities');
+    expect(root.querySelector('.explore-header h1')?.textContent?.trim()).toBe(
+      'Second State, Example Country'
+    );
+    expect(root.querySelector('app-entity-list h3')?.textContent?.trim()).toBe('Lake City');
   });
 
   it('shows only visited states and counts them in the states header', async () => {

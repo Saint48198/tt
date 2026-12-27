@@ -313,6 +313,21 @@ export class ExploreComponent implements OnInit, OnDestroy {
   /** Show city or attraction locations on their respective list maps. */
   countryMapMarkers = computed<MapMarker[]>(() => {
     const lvl = this.level();
+    if (lvl === 'countries') {
+      return this.filteredCountries().flatMap((country) => {
+        const { lat, lng } = country;
+        if (
+          lat == null ||
+          lng == null ||
+          !Number.isFinite(lat) ||
+          !Number.isFinite(lng) ||
+          Math.abs(lat) > 90 ||
+          Math.abs(lng) > 180
+        )
+          return [];
+        return [{ lat, lng, title: country.name, onClick: () => this.onCountryClick(country) }];
+      });
+    }
     if (lvl === 'attractions') {
       return this.filteredAttractions()
         .filter(
@@ -379,6 +394,10 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
   /** Map center — when a state is selected, center on its cities; otherwise use country center */
   countryMapCenter = computed<[number, number]>(() => {
+    if (this.level() === 'countries') {
+      const [first] = this.countryMapMarkers();
+      return first ? [first.lat, first.lng] : [20, 0];
+    }
     if (this.level() === 'attractions') {
       const marker = this.countryMapMarkers()[0];
       if (marker) return [marker.lat, marker.lng];
@@ -412,6 +431,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   });
 
   countryMapZoom = computed<number>(() => {
+    if (this.level() === 'countries') return this.countryMapMarkers().length === 1 ? 5 : 1;
     const country = this.selectedCountry();
     const abbr = (country?.abbreviation || '').toUpperCase();
     const name = (country?.name || '').toLowerCase();

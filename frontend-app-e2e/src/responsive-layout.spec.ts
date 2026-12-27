@@ -31,6 +31,8 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({ json: countries });
       case '/api/countries':
         return route.fulfill({ json: { countries } });
+      case '/api/states':
+        return route.fulfill({ json: { states: [] } });
       case '/api/attractions':
         return route.fulfill({ json: { attractions } });
       case '/api/attractions/1':
@@ -68,6 +70,40 @@ async function expectPageFitsViewport(page: Page): Promise<void> {
   await expect(page.locator('.header-content .nav')).toBeVisible();
 }
 
+const phones = [
+  { width: 320, height: 568 },
+  { width: 390, height: 844 },
+];
+
+test('phone navigation stays tappable and long Explore titles wrap beside View photos', async ({
+  page,
+}) => {
+  const name = 'Saint Vincent and the Grenadines';
+  await page.route('**/api/countries/visited/traveler', (route) =>
+    route.fulfill({ json: [{ ...countries[0], name }] })
+  );
+  await page.setViewportSize(phones[0]);
+  await page.goto('/traveler/explore');
+  const title = page.getByRole('heading', { name, exact: true });
+  await expect(title).toBeVisible();
+  const links = page.locator('.header-content .nav a');
+  await expect(links).toHaveCount(4);
+  const photos = page.locator('.card-photos-btn');
+  for (const viewport of phones) {
+    await page.setViewportSize(viewport);
+    await expectPageFitsViewport(page);
+    for (const link of await links.all()) {
+      await expect(link).toBeInViewport();
+      await expect(link).toHaveCSS('min-height', '44px');
+    }
+    await expect(title).toHaveCSS('white-space', 'normal');
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(photos).toHaveCSS('width', '44px');
+    await expect(photos).toHaveCSS('height', '44px');
+    await photos.click({ trial: true });
+  }
+});
+
 for (const scenario of [
   {
     name: 'Trips',
@@ -102,6 +138,20 @@ for (const scenario of [
     columns: [2, 2],
   },
 ]) {
+  test(`${scenario.name} uses one column on phones`, async ({ page }) => {
+    await page.setViewportSize(phones[0]);
+    await page.goto(scenario.url);
+    await expect(page.locator(scenario.cards)).toHaveCount(scenario.count);
+    for (const viewport of phones) {
+      await page.setViewportSize(viewport);
+      await expectPageFitsViewport(page);
+      const columns = await page
+        .locator(scenario.grid)
+        .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+      expect(columns).toBe(1);
+    }
+  });
+
   test(`${scenario.name} adapts its content grid to medium and large screens`, async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto(scenario.url);
@@ -147,13 +197,13 @@ for (const scenario of [
   { name: 'Login', url: '/login', panel: '.login-card' },
   { name: 'Wish List form', url: '/traveler/wish-list/add', panel: '.wish-form' },
 ]) {
-  test(`${scenario.name} fits medium and large screens`, async ({ page }) => {
+  test(`${scenario.name} fits phone, medium and large screens`, async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 900 });
     await page.goto(scenario.url);
     const panel = page.locator(scenario.panel);
     await expect(panel).toBeVisible();
 
-    for (const width of [768, 1600]) {
+    for (const width of [320, 390, 768, 1600]) {
       await page.setViewportSize({ width, height: 900 });
       await expectPageFitsViewport(page);
       const bounds = await panel.boundingBox();
@@ -167,6 +217,27 @@ for (const scenario of [
   { name: 'Travel map', url: '/traveler', banner: '.profile-banner' },
   { name: 'Photo map', url: '/traveler/explore/photo-map', banner: '.map-banner' },
 ]) {
+  test(`${scenario.name} stays between the header and footer on phones`, async ({ page }) => {
+    await page.setViewportSize(phones[0]);
+    await page.goto(scenario.url);
+    const map = page.locator('.leaflet-container');
+    await expect(map).toBeVisible();
+    await expect(page.locator(scenario.banner)).toBeVisible();
+    for (const viewport of [...phones, { width: 667, height: 375 }]) {
+      await page.setViewportSize(viewport);
+      await expectPageFitsViewport(page);
+      const header = await page.locator('.header').boundingBox();
+      const footer = await page.locator('.footer').boundingBox();
+      const bounds = await map.boundingBox();
+      if (!header || !footer || !bounds)
+        throw new Error('Expected a visible header, map and footer');
+      expect(bounds.width).toBeCloseTo(viewport.width, 0);
+      expect(bounds.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(footer.y + 1);
+      expect(bounds.height).toBeGreaterThan(viewport.height / 2);
+    }
+  });
+
   test(`${scenario.name} fills the viewport on medium and large screens`, async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 900 });
     await page.goto(scenario.url);
