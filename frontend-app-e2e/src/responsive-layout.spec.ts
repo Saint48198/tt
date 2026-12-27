@@ -112,7 +112,8 @@ test.describe('Explore touch navigation', () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await expect(pins).toHaveCount(3);
     await page.setViewportSize(phones[1]);
-    await expect(cluster).toHaveText('2');
+    // The map draws two clusters for a moment while it refits. The list form waits for exactly one.
+    await expect(cluster).toHaveText(['2']);
     await expect(cluster.first()).toBeInViewport();
     await cluster.tap();
     await expect(cluster).toHaveCount(0);

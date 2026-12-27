@@ -1,9 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, Page, test } from '@playwright/test';
 
 const explorePath = '/explore-tester/explore';
 const unitedStates = { id: 1, name: 'United States', abbreviation: 'US' };
 const france = { id: 2, name: 'France', abbreviation: 'FR' };
-const newYorkState = { id: 3, country_id: 1, name: 'New York', abbr: 'NY' };
+// Explore lists only places that have a visit date.
+const last_visited = '2024-06-01';
+const newYorkState = { id: 3, country_id: 1, name: 'New York', abbr: 'NY', last_visited };
 const newYorkCity = {
   id: 4,
   country_id: 1,
@@ -13,6 +15,7 @@ const newYorkCity = {
   name: 'New York City',
   lat: 40.7128,
   lng: -74.006,
+  last_visited,
 };
 const paris = {
   id: 5,
@@ -21,6 +24,7 @@ const paris = {
   name: 'Paris',
   lat: 48.8566,
   lng: 2.3522,
+  last_visited,
 };
 const eiffelTower = {
   id: 6,
@@ -29,6 +33,7 @@ const eiffelTower = {
   name: 'Eiffel Tower',
   lat: 48.8584,
   lng: 2.2945,
+  last_visited,
 };
 
 test.beforeEach(async ({ page }) => {
@@ -36,9 +41,9 @@ test.beforeEach(async ({ page }) => {
     '/api/countries/visited/explore-tester': [unitedStates, france],
     '/api/states?country_id=1&all=true': { states: [newYorkState] },
     '/api/states?country_id=2&all=true': { states: [] },
-    '/api/cities?country_id=1&limit=100&state_id=3': { cities: [newYorkCity] },
-    '/api/cities?country_id=2&limit=100': { cities: [paris] },
-    '/api/attractions?country_id=2&limit=100': { attractions: [eiffelTower] },
+    '/api/cities?country_id=1&all=true&state_id=3': { cities: [newYorkCity] },
+    '/api/cities?country_id=2&all=true': { cities: [paris] },
+    '/api/attractions?country_id=2&all=true': { attractions: [eiffelTower] },
     '/api/cities/4': newYorkCity,
     '/api/cities/5': paris,
     '/api/attractions/6': eiffelTower,
@@ -59,22 +64,28 @@ test.beforeEach(async ({ page }) => {
   await page.goto(explorePath);
 });
 
+/** The card with exactly this name, not the "View photos" button inside it. */
+const card = (page: Page, name: string) =>
+  page
+    .locator('app-entity-list .explore-card')
+    .filter({ has: page.getByRole('heading', { name, exact: true, level: 3 }) });
+
 const destinations = [
   {
     label: 'a U.S. city through its state',
-    selections: [/United States/, /New York/, /New York City/],
+    selections: ['United States', 'New York', 'New York City'],
     path: '/US/NY/new-york-city',
     heading: 'New York City',
   },
   {
     label: 'a non-U.S. city directly from its country',
-    selections: [/France/, /Paris/],
+    selections: ['France', 'Paris'],
     path: '/FR/paris',
     heading: 'Paris',
   },
   {
     label: 'an attraction through the country attractions list',
-    selections: [/France/, /View Attractions/, /Eiffel Tower/],
+    selections: ['France', 'View Attractions', 'Eiffel Tower'],
     path: '/FR/attractions/eiffel-tower',
     heading: 'Eiffel Tower',
   },
@@ -83,7 +94,9 @@ const destinations = [
 for (const destination of destinations) {
   test(`navigates to ${destination.label} and restores it on reload`, async ({ page }) => {
     for (const name of destination.selections) {
-      await page.getByRole('button', { name }).click();
+      const target =
+        name === 'View Attractions' ? page.getByRole('button', { name }) : card(page, name);
+      await target.click();
     }
 
     const detailHeading = page.getByRole('heading', {

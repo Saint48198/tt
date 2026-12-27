@@ -43,6 +43,9 @@ const attractions = Array.from({ length: 6 }, (_, index) => ({
       : [],
 }));
 
+// The "Photos on Map" card sits inside a link; every other card is a direct child of the grid.
+const cardSelector = ':scope > .explore-card, :scope > .photo-map-link > .explore-card';
+
 test.use({ viewport: { width: 1000, height: 900 } });
 
 for (const scenario of [
@@ -96,7 +99,7 @@ for (const scenario of [
 
     await page.goto(scenario.url);
     const grid = page.locator('app-entity-list .card-grid');
-    await expect(grid.locator(':scope > .explore-card')).toHaveCount(scenario.count);
+    await expect(grid.locator(cardSelector)).toHaveCount(scenario.count);
     await page.evaluate(() => document.fonts.ready);
     await page.mouse.move(0, 0);
 
@@ -117,9 +120,9 @@ for (const scenario of [
           .locator('.app-main')
           .evaluate((element) => element.scrollWidth <= element.clientWidth + 1)
       ).toBe(true);
-      const rows = await grid.evaluate((element) => {
+      const rows = await grid.evaluate((element, selector) => {
         const grid = element as HTMLElement;
-        const cards = Array.from(grid.querySelectorAll<HTMLElement>(':scope > .explore-card'));
+        const cards = Array.from(grid.querySelectorAll<HTMLElement>(selector));
         const originalAlignment = grid.style.alignItems;
         const actual = cards.map((card) => card.getBoundingClientRect());
 
@@ -136,7 +139,7 @@ for (const scenario of [
           rows.set(row, measurements);
         });
         return [...rows.values()];
-      });
+      }, cardSelector);
 
       expect(rows.filter((row) => row.length > 1).length).toBeGreaterThanOrEqual(2);
       const tallestHeights = rows.map((row) => Math.max(...row.map((card) => card.intrinsic)));
