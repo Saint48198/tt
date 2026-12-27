@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
+import { Observable, map, of, switchMap } from 'rxjs';
 import { AuthService } from '@shared/services';
 
 @Component({
@@ -39,27 +40,38 @@ export class LoginComponent {
 
     this.authService
       .login(username, password)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        // Before switchMap, so that leaving the page does not cancel the sign-out below
+        takeUntilDestroyed(this.destroyRef),
+        switchMap(() => (this.authService.hasRole('admin') ? of('') : this.denyAccess()))
+      )
       .subscribe({
-        next: async () => {
-          // Check if user has admin role
-          if (this.authService.hasRole('admin')) {
-            const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
-            this.router.navigateByUrl(returnUrl);
-          } else {
-            const signedOut = await this.authService.logout();
-            this.errorMessage.set(
-              signedOut
-                ? 'Access denied. Admin privileges required.'
-                : 'Access denied. ' + this.authService.logoutError()
-            );
+        next: (denied) => {
+          if (denied) {
+            this.errorMessage.set(denied);
             this.isLoading.set(false);
+            return;
           }
+          const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
+          this.router.navigateByUrl(returnUrl);
         },
         error: (error) => {
           this.isLoading.set(false);
           this.errorMessage.set(error?.error?.message || 'Login failed. Please try again.');
         },
       });
+  }
+
+  /** Ends the session of a user who is not an admin, and returns the message to show. */
+  private denyAccess(): Observable<string> {
+    return this.authService
+      .logout()
+      .pipe(
+        map((signedOut) =>
+          signedOut
+            ? 'Access denied. Admin privileges required.'
+            : 'Access denied. ' + this.authService.logoutError()
+        )
+      );
   }
 }

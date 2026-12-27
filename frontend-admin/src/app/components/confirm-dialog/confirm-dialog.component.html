@@ -1,0 +1,17 @@
+<div class="confirm-dialog">
+  <div class="confirm-header">
+    @if (data.icon) {
+      <mat-icon class="confirm-icon" [class]="data.color || 'warn'">{{ data.icon }}</mat-icon>
+    }
+    <h2>{{ data.title || 'Confirm' }}</h2>
+  </div>
+  <p class="confirm-message">{{ data.message || 'Are you sure?' }}</p>
+  <div class="confirm-actions">
+    <button mat-stroked-button (click)="dialogRef.close(false)">
+      {{ data.cancelText || 'Cancel' }}
+    </button>
+    <button mat-raised-button [color]="data.color || 'warn'" (click)="dialogRef.close(true)">
+      {{ data.confirmText || 'Confirm' }}
+    </button>
+  </div>
+</div>

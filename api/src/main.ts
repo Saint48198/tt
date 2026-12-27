@@ -22,6 +22,7 @@ import profileRouter from './routes/profile';
 import worldRegionsRouter from './routes/worldRegions';
 import gpxGeotagRouter from './routes/gpx-geotag';
 import wishListRouter from './routes/wishLists';
+import captchaRouter from './routes/captcha';
 
 const app = express();
 
@@ -64,6 +65,7 @@ app.use(profileRouter);
 app.use(worldRegionsRouter);
 app.use(gpxGeotagRouter);
 app.use(wishListRouter);
+app.use(captchaRouter);
 
 const port = process.env.PORT || 3001;
 

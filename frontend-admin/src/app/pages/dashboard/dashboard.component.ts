@@ -102,9 +102,9 @@ export class DashboardComponent implements OnInit {
   readonly signingOut = this.authService.signingOut;
   readonly logoutError = this.authService.logoutError;
 
-  async logout(): Promise<void> {
-    if (await this.authService.logout()) {
-      await this.router.navigate(['/login'], { replaceUrl: true });
-    }
+  logout(): void {
+    this.authService.logout().subscribe((signedOut) => {
+      if (signedOut) this.router.navigate(['/login'], { replaceUrl: true });
+    });
   }
 }

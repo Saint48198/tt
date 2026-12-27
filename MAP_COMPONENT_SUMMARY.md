@@ -49,15 +49,6 @@ shared/components/src/lib/map/
 └── USAGE_EXAMPLES.ts          # Real-world code examples
 ```
 
-#### Example Components
-
-```
-shared/components/src/lib/map/map-example/
-├── map-example.component.ts   # Multiple usage examples
-├── map-example.component.html # Example templates
-└── map-example.component.scss # Example styles
-```
-
 #### Admin Dashboard Integration
 
 ```

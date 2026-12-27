@@ -565,17 +565,7 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-confirm-delete-city-alias-dialog',
   imports: [MatDialogModule, MatButtonModule],
-  template: `
-    <h2 mat-dialog-title>Delete Alias</h2>
-    <mat-dialog-content>
-      Are you sure you want to delete the alias
-      <strong>"{{ data.aliasName }}"</strong>?
-    </mat-dialog-content>
-    <mat-dialog-actions align="end">
-      <button mat-stroked-button [mat-dialog-close]="false">Cancel</button>
-      <button mat-raised-button color="warn" [mat-dialog-close]="true">Delete</button>
-    </mat-dialog-actions>
-  `,
+  templateUrl: './confirm-delete-city-alias-dialog.component.html',
 })
 export class ConfirmDeleteCityAliasDialogComponent {
   readonly data: { aliasName: string } = inject(MAT_DIALOG_DATA);

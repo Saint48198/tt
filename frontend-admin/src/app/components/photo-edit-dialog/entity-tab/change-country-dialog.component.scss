@@ -1,0 +1,23 @@
+.full-width {
+  width: 100%;
+}
+.loading-container {
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+}
+.country-list {
+  max-height: 300px;
+  overflow-y: auto;
+}
+.no-results {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  color: var(--mat-sys-on-surface-variant, #666);
+}
+.dialog-title-icon {
+  vertical-align: middle;
+  margin-right: 8px;
+}

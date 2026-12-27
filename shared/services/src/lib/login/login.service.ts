@@ -1,7 +1,7 @@
 // shared/services/auth.service.ts
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, BehaviorSubject, firstValueFrom, tap } from 'rxjs';
+import { Observable, BehaviorSubject, catchError, defer, finalize, map, of, tap } from 'rxjs';
 
 export interface LoginResponse {
   message: string;
@@ -59,20 +59,28 @@ export class AuthService {
   readonly signingOut = signal(false);
   readonly logoutError = signal('');
 
-  async logout(): Promise<boolean> {
-    if (this.signingOut()) return false;
-    this.signingOut.set(true);
-    this.logoutError.set('');
-    try {
-      await firstValueFrom(this.http.post('/api/logout', {}, { withCredentials: true }));
-      this.clearSession();
-      return true;
-    } catch {
-      this.logoutError.set('Sign out failed. Please try again.');
-      return false;
-    } finally {
-      this.signingOut.set(false);
-    }
+  /**
+   * Signs out when subscribed to. Emits true once the server has ended the session, or false if
+   * that failed or a sign-out is already running. Leaving the page should not cancel it, so don't
+   * use takeUntilDestroyed on it.
+   */
+  logout(): Observable<boolean> {
+    return defer(() => {
+      if (this.signingOut()) return of(false);
+      this.signingOut.set(true);
+      this.logoutError.set('');
+      return this.http.post('/api/logout', {}, { withCredentials: true }).pipe(
+        map(() => {
+          this.clearSession();
+          return true;
+        }),
+        catchError(() => {
+          this.logoutError.set('Sign out failed. Please try again.');
+          return of(false);
+        }),
+        finalize(() => this.signingOut.set(false))
+      );
+    });
   }
 
   /** Forget the current session. Use when the server no longer accepts it. */

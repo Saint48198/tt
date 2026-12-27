@@ -39,10 +39,11 @@ export class HeaderComponent {
   readonly signingOut = this.authService.signingOut;
   readonly logoutError = this.authService.logoutError;
 
-  async logout(): Promise<void> {
-    if (await this.authService.logout()) {
+  logout(): void {
+    this.authService.logout().subscribe((signedOut) => {
+      if (!signedOut) return;
       this.closeUserMenu();
-      await this.router.navigate(['/login'], { replaceUrl: true });
-    }
+      this.router.navigate(['/login'], { replaceUrl: true });
+    });
   }
 }

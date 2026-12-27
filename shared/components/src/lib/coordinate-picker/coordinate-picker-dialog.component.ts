@@ -15,44 +15,8 @@ export interface MapCoordinates {
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'lib-coordinate-picker-dialog',
   imports: [DecimalPipe, MapComponent, MatButtonModule, MatDialogModule],
-  template: `
-    <h2 mat-dialog-title>Select coordinates</h2>
-    <mat-dialog-content>
-      <p>Click or tap the map to place a pin.</p>
-      <lib-map
-        [center]="center"
-        [zoom]="zoom"
-        [markers]="markers()"
-        height="min(45dvh, 420px)"
-        [enableClick]="true"
-        [enableScrollZoom]="false"
-        (mapClick)="select($event)"
-      />
-      <p aria-live="polite" class="coordinates">
-        @if (coordinates(); as point) {
-          Latitude {{ point.lat | number: '1.0-6' }}, Longitude {{ point.lng | number: '1.0-6' }}
-        } @else {
-          No location selected
-        }
-      </p>
-    </mat-dialog-content>
-    <mat-dialog-actions align="end">
-      <button mat-button type="button" mat-dialog-close>Cancel</button>
-      <button
-        mat-flat-button
-        type="button"
-        [disabled]="!coordinates()"
-        [mat-dialog-close]="coordinates()"
-      >
-        Use coordinates
-      </button>
-    </mat-dialog-actions>
-  `,
-  styles: `
-    .coordinates {
-      margin: 0.75rem 0 0;
-    }
-  `,
+  templateUrl: './coordinate-picker-dialog.component.html',
+  styleUrl: './coordinate-picker-dialog.component.scss',
 })
 export class CoordinatePickerDialogComponent {
   private readonly initial = inject<MapCoordinates | null>(MAT_DIALOG_DATA);

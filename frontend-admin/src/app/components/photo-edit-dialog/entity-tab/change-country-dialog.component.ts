@@ -39,80 +39,8 @@ export interface ChangeCountryDialogResult {
     MatListModule,
     MatProgressSpinnerModule,
   ],
-  template: `
-    <h2 mat-dialog-title>
-      <mat-icon class="dialog-title-icon">public</mat-icon>
-      Change Country
-    </h2>
-    <mat-dialog-content>
-      <mat-form-field appearance="outline" class="full-width">
-        <mat-label>Search countries</mat-label>
-        <input
-          matInput
-          [(ngModel)]="searchQuery"
-          placeholder="Type to filter..."
-          autocomplete="off"
-        />
-        <mat-icon matPrefix>search</mat-icon>
-        @if (searchQuery) {
-          <button matSuffix mat-icon-button (click)="searchQuery = ''">
-            <mat-icon>close</mat-icon>
-          </button>
-        }
-      </mat-form-field>
-
-      @if (loading()) {
-        <div class="loading-container">
-          <mat-spinner diameter="32"></mat-spinner>
-        </div>
-      } @else {
-        <mat-selection-list [multiple]="false" class="country-list">
-          @for (country of filteredCountries(); track country.id) {
-            <mat-list-option [value]="country" (click)="selectCountry(country)">
-              <mat-icon matListItemIcon>public</mat-icon>
-              <span matListItemTitle>{{ country.name }}</span>
-            </mat-list-option>
-          }
-          @if (filteredCountries().length === 0) {
-            <div class="no-results">
-              <mat-icon>search_off</mat-icon>
-              <span>No countries match "{{ searchQuery }}"</span>
-            </div>
-          }
-        </mat-selection-list>
-      }
-    </mat-dialog-content>
-    <mat-dialog-actions align="end">
-      <button mat-button (click)="cancel()">Cancel</button>
-    </mat-dialog-actions>
-  `,
-  styles: [
-    `
-      .full-width {
-        width: 100%;
-      }
-      .loading-container {
-        display: flex;
-        justify-content: center;
-        padding: 24px;
-      }
-      .country-list {
-        max-height: 300px;
-        overflow-y: auto;
-      }
-      .no-results {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 16px;
-        color: var(--mat-sys-on-surface-variant, #666);
-      }
-      .dialog-title-icon {
-        vertical-align: middle;
-        margin-right: 8px;
-      }
-    `,
-  ],
+  templateUrl: './change-country-dialog.component.html',
+  styleUrl: './change-country-dialog.component.scss',
 })
 export class ChangeCountryDialogComponent implements OnInit {
   private readonly dialogRef = inject(MatDialogRef<ChangeCountryDialogComponent>);

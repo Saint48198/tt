@@ -22,7 +22,21 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterModule } from '@angular/router';
-import { lastValueFrom, firstValueFrom, finalize } from 'rxjs';
+import {
+  EMPTY,
+  Observable,
+  catchError,
+  concat,
+  concatMap,
+  defer,
+  finalize,
+  from,
+  map,
+  of,
+  switchMap,
+  tap,
+  toArray,
+} from 'rxjs';
 import { PhotosService } from '../../services/photos.service';
 import { CountriesService } from '../../services/countries.service';
 import { GeocodeService } from '../../services/geocode.service';
@@ -169,16 +183,16 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     this.files().forEach((f) => URL.revokeObjectURL(f.previewUrl));
   }
 
-  async onFileSelected(event: Event): Promise<void> {
+  onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
     if (input.files) {
       const files = Array.from(input.files);
       input.value = '';
-      await this.addFiles(files);
+      this.addFiles(files);
     }
   }
 
-  async onDrop(event: DragEvent): Promise<void> {
+  onDrop(event: DragEvent): void {
     event.preventDefault();
     event.stopPropagation();
     this.dragOver.set(false);
@@ -188,7 +202,7 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
       const imageFiles = Array.from(event.dataTransfer.files).filter(
         (f) => f.type.startsWith('image/') || /\.hei[cf]$/i.test(f.name)
       );
-      await this.addFiles(imageFiles);
+      this.addFiles(imageFiles);
     }
   }
 
@@ -215,13 +229,27 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     return value;
   }
 
-  private async extractExif(file: File): Promise<ExifData> {
+  /** Browsers read files with a promise. This is where it becomes part of the stream. */
+  private readFile(file: File): Observable<ArrayBuffer> {
+    return defer(() => file.arrayBuffer());
+  }
+
+  private extractExif(file: File): Observable<ExifData> {
+    return this.readFile(file).pipe(
+      catchError((e) => {
+        console.warn('[EXIF] File could not be read:', e);
+        return of(null);
+      }),
+      map((buffer) => (buffer ? this.parseExif(file, buffer) : {}))
+    );
+  }
+
+  private parseExif(file: File, buffer: ArrayBuffer): ExifData {
     const exif: ExifData = {};
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let tags: any;
     let expandedLoadFailed = false;
     try {
-      const buffer = await file.arrayBuffer();
       tags = ExifReader.load(buffer, { expanded: true });
     } catch (e) {
       console.warn('[EXIF] Expanded load failed:', e);
@@ -231,7 +259,6 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     // If expanded load failed entirely, try non-expanded to get what we can
     if (expandedLoadFailed) {
       try {
-        const buffer = await file.arrayBuffer();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const rawTags: any = ExifReader.load(buffer);
 
@@ -362,9 +389,8 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     // direction letter in the description (e.g. "46,48.159N" / "89,45.944W").
     if (isPng) {
       try {
-        const buf2 = await file.arrayBuffer();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const raw: any = ExifReader.load(buf2);
+        const raw: any = ExifReader.load(buffer);
         const rawLat = raw.GPSLatitude;
         const rawLng = raw.GPSLongitude;
         const latRefVal = raw.GPSLatitudeRef?.description || raw.GPSLatitudeRef?.value?.[0];
@@ -489,9 +515,8 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
       // Fallback for PNGs: try non-expanded mode DateTimeOriginal or DateCreated
       if (!exif.created_date && isPng) {
         try {
-          const buf = await file.arrayBuffer();
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const raw: any = ExifReader.load(buf);
+          const raw: any = ExifReader.load(buffer);
           const dateTag =
             raw.DateTimeOriginal || raw.DateCreated || raw.CreateDate || raw['xmp:CreateDate'];
           if (dateTag?.description) {
@@ -515,7 +540,7 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
   private readonly MAX_FILE_SIZE = 500 * 1024; // 500KB
   private readonly MAX_DIMENSION = 2000; // max width or height in pixels
 
-  private async addFiles(newFiles: File[]): Promise<void> {
+  private addFiles(newFiles: File[]): void {
     const existing = this.files();
     // Different photos can share a filename, so compare the size and date too.
     const isListed = (file: File) =>
@@ -549,35 +574,48 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     }
     this.filesToProcess.set(this.pendingFiles());
 
-    // Process each file (EXIF + resize) and update status
-    for (const { id, source: file } of placeholders) {
-      // Skip files that were removed while earlier ones were processed
-      if (!this.files().some((f) => f.id === id)) continue;
+    // One file at a time, in order, to limit memory use
+    concat(
+      from(placeholders).pipe(concatMap(({ id, source }) => this.prepareFile(id, source))),
+      defer(() => this.finishBatch())
+    )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
+  }
 
-      try {
-        const exif = await this.extractExif(file);
-        const contentHash = await this.hashFile(file);
+  /** Read, hash and resize one file. A failure marks that file only. */
+  private prepareFile(id: number, source: File): Observable<unknown> {
+    // Skip files that were removed while earlier ones were processed
+    if (!this.files().some((f) => f.id === id)) return EMPTY;
 
-        // Resize if needed
-        let resized = file;
-        if (file.size > this.MAX_FILE_SIZE && file.type.startsWith('image/')) {
-          this.updateFile(id, { status: 'resizing' });
-          resized = await this.resizeImage(file);
-        }
-
-        // Update the file entry with processed data
+    return this.extractExif(source).pipe(
+      switchMap((exif) =>
+        this.hashFile(source).pipe(map((contentHash) => ({ exif, contentHash })))
+      ),
+      switchMap((details) =>
+        this.resizeIfNeeded(id, source).pipe(map((file) => ({ ...details, file })))
+      ),
+      tap((prepared) =>
         this.updateFile(id, {
-          file: resized,
-          size: this.formatFileSize(resized.size),
-          exif,
-          contentHash,
+          ...prepared,
+          size: this.formatFileSize(prepared.file.size),
           status: 'ready',
-        });
-      } catch {
+        })
+      ),
+      catchError(() => {
         this.updateFile(id, { status: 'error', errorMessage: 'Failed to process file' });
-      }
-    }
+        return EMPTY;
+      })
+    );
+  }
 
+  private resizeIfNeeded(id: number, file: File): Observable<File> {
+    if (file.size <= this.MAX_FILE_SIZE || !file.type.startsWith('image/')) return of(file);
+    this.updateFile(id, { status: 'resizing' });
+    return this.resizeImage(file);
+  }
+
+  private finishBatch(): Observable<unknown> {
     // Another batch may still be processing
     if (this.processingStage() === 'reading' && !this.processing()) {
       this.processingStage.set('idle');
@@ -585,9 +623,9 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
 
     // Detect country from GPS data when country select is shown
     const currentFiles = this.files();
-    if (this.showCountrySelect && currentFiles.length > 0) {
-      await this.detectCountryFromFiles(currentFiles);
-    }
+    return this.showCountrySelect && currentFiles.length > 0
+      ? this.detectCountryFromFiles(currentFiles)
+      : EMPTY;
   }
 
   /** Update one file. Does nothing when the file has been removed. */
@@ -599,10 +637,14 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
    * SHA-256 of the file as chosen, before resizing. Browsers offer this only over HTTPS and on
    * localhost. Without it the server hashes the file it receives.
    */
-  private async hashFile(file: File): Promise<string | undefined> {
-    if (!globalThis.crypto?.subtle) return undefined;
-    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  private hashFile(file: File): Observable<string | undefined> {
+    if (!globalThis.crypto?.subtle) return of(undefined);
+    return this.readFile(file).pipe(
+      switchMap((buffer) => crypto.subtle.digest('SHA-256', buffer)),
+      map((digest) =>
+        Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
+      )
+    );
   }
 
   /**
@@ -611,7 +653,7 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
    * Auto-selects if all photos are from the same country, and it's in the list.
    * Shows warnings for mismatches or missing countries.
    */
-  private async detectCountryFromFiles(allFiles: FilePreview[]): Promise<void> {
+  private detectCountryFromFiles(allFiles: FilePreview[]): Observable<unknown> {
     // First try IPTC country metadata (most reliable, no network call needed)
     const iptcCountries = new Set<string>();
     for (const file of allFiles) {
@@ -626,7 +668,7 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     );
 
     if (filesWithGps.length === 0 && iptcCountries.size === 0) {
-      return;
+      return EMPTY;
     }
 
     this.detectingCountry.set(true);
@@ -634,72 +676,68 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     this.countryNotFoundWarning.set('');
     this.detectedCountryName.set('');
 
-    try {
-      // If we have IPTC country data, use it (no network calls needed)
-      const countryNames = new Set<string>(iptcCountries);
+    // Look places up only when no photo names its country
+    const countryNames$ = iptcCountries.size
+      ? of([...iptcCountries])
+      : this.lookUpCountries(filesWithGps);
 
-      if (filesWithGps.length > 0 && iptcCountries.size === 0) {
-        // Only do reverse geocoding if we don't already have IPTC country data
-        const seen = new Set<string>();
+    return countryNames$.pipe(
+      switchMap((names) => this.ensureCountries(names.length > 0).pipe(map(() => names))),
+      tap((names) => this.applyDetectedCountries(names)),
+      finalize(() => this.detectingCountry.set(false))
+    );
+  }
 
-        for (const file of filesWithGps) {
-          const lat = file.exif?.latitude;
-          const lng = file.exif?.longitude;
-          if (lat == null || lng == null) continue;
+  /** The different countries the photos were taken in. Looks up nearby photos once. */
+  private lookUpCountries(filesWithGps: FilePreview[]): Observable<string[]> {
+    const places = new Map<string, { lat: number; lng: number }>();
+    for (const { exif } of filesWithGps) {
+      if (exif?.latitude == null || exif.longitude == null) continue;
+      const key = `${exif.latitude.toFixed(2)},${exif.longitude.toFixed(2)}`;
+      if (!places.has(key)) places.set(key, { lat: exif.latitude, lng: exif.longitude });
+    }
 
-          const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
+    return from(places.values()).pipe(
+      concatMap(({ lat, lng }) =>
+        this.geocodeService.reverseGeocode(lat, lng).pipe(
+          map((result) => result?.country),
+          catchError(() => EMPTY) // Skip places that fail geocoding
+        )
+      ),
+      toArray(),
+      map((countries) => [...new Set(countries.filter((name) => !!name))] as string[])
+    );
+  }
 
-          try {
-            const result = await lastValueFrom(this.geocodeService.reverseGeocode(lat, lng));
-            if (result?.country) {
-              countryNames.add(result.country);
-            }
-          } catch {
-            // Skip files that fail geocoding
-          }
-        }
-      }
+  /** Loads the countries list if it is needed and still empty. */
+  private ensureCountries(needed: boolean): Observable<unknown> {
+    if (!needed || this.countries().length > 0) return of(null);
+    return this.countriesService.getAllCountries('name').pipe(
+      tap((res) => this.countries.set(res.countries)),
+      catchError(() => of(null)) // Countries load failed
+    );
+  }
 
-      if (countryNames.size === 0) {
-        return;
-      }
+  private applyDetectedCountries(names: string[]): void {
+    if (names.length === 0) return;
 
-      // Ensure countries list is loaded before matching
-      if (this.countries().length === 0) {
-        try {
-          const res = await firstValueFrom(this.countriesService.getAllCountries('name'));
-          this.countries.set(res.countries);
-        } catch {
-          // Countries load failed
-        }
-      }
+    if (names.length > 1) {
+      this.countryMismatchWarning.set(
+        `Photos are from multiple countries: ${names.join(', ')}. Please select the correct country manually.`
+      );
+      return;
+    }
 
-      if (countryNames.size > 1) {
-        // Multiple countries detected
-        const names = Array.from(countryNames).join(', ');
-        this.countryMismatchWarning.set(
-          `Photos are from multiple countries: ${names}. Please select the correct country manually.`
-        );
-        return;
-      }
-
-      // All photos are from the same country
-      const detectedCountry = Array.from(countryNames)[0];
-      const matchedCountry = this.matchCountryName(detectedCountry);
-
-      if (matchedCountry) {
-        this.selectedCountry.set(matchedCountry.name);
-      } else {
-        // Country not in list
-        this.detectedCountryName.set(detectedCountry);
-        this.countryNotFoundWarning.set(
-          `Detected country "${detectedCountry}" is not in your countries list.`
-        );
-      }
-    } finally {
-      this.detectingCountry.set(false);
+    // All photos are from the same country
+    const matchedCountry = this.matchCountryName(names[0]);
+    if (matchedCountry) {
+      this.selectedCountry.set(matchedCountry.name);
+    } else {
+      // Country not in list
+      this.detectedCountryName.set(names[0]);
+      this.countryNotFoundWarning.set(
+        `Detected country "${names[0]}" is not in your countries list.`
+      );
     }
   }
 
@@ -754,8 +792,12 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
    * Resize an image file to fit within MAX_DIMENSION and compress to stay under MAX_FILE_SIZE.
    * Preserves aspect ratio. Uses canvas for resizing.
    */
-  private async resizeImage(file: File): Promise<File> {
-    return new Promise((resolve) => {
+  private resizeImage(file: File): Observable<File> {
+    return new Observable((subscriber) => {
+      const finish = (result: File) => {
+        subscriber.next(result);
+        subscriber.complete();
+      };
       const img = new Image();
       img.onload = () => {
         URL.revokeObjectURL(img.src);
@@ -785,7 +827,7 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
           canvas.toBlob(
             (blob) => {
               if (!blob) {
-                resolve(file); // fallback to original
+                finish(file); // fallback to original
                 return;
               }
 
@@ -803,7 +845,7 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
                 type: mimeType,
                 lastModified: file.lastModified,
               });
-              resolve(resizedFile);
+              finish(resizedFile);
             },
             mimeType,
             mimeType === 'image/png' ? undefined : quality
@@ -814,7 +856,7 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
       };
 
       img.onerror = () => {
-        resolve(file); // fallback to original on error
+        finish(file); // fallback to original on error
       };
 
       img.src = URL.createObjectURL(file);

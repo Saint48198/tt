@@ -16,12 +16,7 @@ import { CoordinatePickerDialogComponent, MapCoordinates } from '@shared/compone
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-coordinate-picker-link',
   imports: [MatIconModule],
-  template: `
-    <button type="button" class="coordinate-picker-link" (click)="open()" [disabled]="disabled()">
-      <mat-icon>map</mat-icon>
-      <span>Pick on map</span>
-    </button>
-  `,
+  templateUrl: './coordinate-picker-link.component.html',
   styleUrl: './coordinate-picker-link.component.scss',
 })
 export class CoordinatePickerLinkComponent {

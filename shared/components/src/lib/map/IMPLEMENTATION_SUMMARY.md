@@ -16,12 +16,7 @@ A fully functional, feature-rich map component built with Leaflet for the Trip T
    - `/shared/components/src/lib/map/QUICK_REFERENCE.md` - Quick reference guide
    - `/shared/components/src/lib/map/USAGE_EXAMPLES.ts` - Real-world usage examples
 
-3. **Examples**
-   - `/shared/components/src/lib/map/map-example/map-example.component.ts` - Demo component
-   - `/shared/components/src/lib/map/map-example/map-example.component.html` - Demo template
-   - `/shared/components/src/lib/map/map-example/map-example.component.scss` - Demo styles
-
-4. **Package Updates**
+3. **Package Updates**
    - Updated `/shared/components/src/index.ts` to export map components
    - Installed `leaflet` and `@types/leaflet` packages
 

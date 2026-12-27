@@ -1,0 +1,7 @@
+<div #container></div>
+@if (failed()) {
+  <p role="alert">
+    The captcha could not load. Check your connection or ad blocker.
+    <button type="button" (click)="retry()">Try again</button>
+  </p>
+}
