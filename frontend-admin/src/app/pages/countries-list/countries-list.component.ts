@@ -24,6 +24,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { CountriesService } from '../../services/countries.service';
 import { Country, CountryListParams } from '../../interfaces';
+import { AuthService } from '@shared/services';
+import { VisitsService } from '../../services/visits.service';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
 
 const sortFields = [
@@ -64,6 +66,9 @@ export class CountriesListComponent implements OnInit, AfterViewInit {
   private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly visitsService = inject(VisitsService);
+  /** Users share these entries, so others can only change their own visited dates. */
+  readonly isAdmin = inject(AuthService).hasRole('admin');
 
   displayedColumns: string[] = [
     'name',
@@ -147,6 +152,18 @@ export class CountriesListComponent implements OnInit, AfterViewInit {
       this.paginator.firstPage();
     }
     this.loadCountries();
+  }
+
+  editVisit(country: Country): void {
+    this.visitsService
+      .editDate('country', country)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() =>
+        this.onSortChange({
+          active: this.sort?.active || 'name',
+          direction: this.sort?.direction || 'asc',
+        })
+      );
   }
 
   deleteCountry(country: Country): void {

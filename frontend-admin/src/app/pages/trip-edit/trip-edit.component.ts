@@ -29,6 +29,7 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatDialogModule } from '@angular/material/dialog';
 import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
+import { AuthService } from '@shared/services';
 import { TripsService } from '../../services/trips.service';
 import { CountriesService } from '../../services/countries.service';
 import { CitiesService } from '../../services/cities.service';
@@ -91,6 +92,8 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
   private readonly snackBar = inject(MatSnackBar);
   private readonly datePipe = inject(DatePipe);
   private readonly destroyRef = inject(DestroyRef);
+  /** Only admins can add countries. */
+  readonly isAdmin = inject(AuthService).hasRole('admin');
 
   form!: FormGroup;
   loading = signal(false);

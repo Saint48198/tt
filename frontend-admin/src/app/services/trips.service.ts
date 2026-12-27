@@ -11,7 +11,7 @@ export class TripsService {
   private readonly apiUrl = '/api/trips';
 
   /**
-   * Get all trips
+   * Get the trips of the signed-in user
    */
   getTrips(): Observable<Trip[]> {
     return this.http.get<Trip[]>(this.apiUrl);

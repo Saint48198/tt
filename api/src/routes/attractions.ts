@@ -1,5 +1,6 @@
-import { requireAdmin } from '../utils/authUtil';
+import { requireAdmin, requireUser } from '../utils/authUtil';
 import { hasCoordinates } from '../utils/coordinates';
+import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
 import { attractionService } from '../services/attractionService';
 
@@ -102,6 +103,7 @@ router.get('/api/attractions', async (req: Request, res: Response) => {
       sortBy: sortByStr,
       sortOrder: sortOrderStr,
       includeDisabled: includeDisabled === 'true',
+      userId: await travelerId(req),
     });
 
     return res.status(200).json(result);
@@ -113,7 +115,7 @@ router.get('/api/attractions', async (req: Request, res: Response) => {
 });
 
 // POST /api/attractions
-router.post('/api/attractions', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/attractions', requireUser, async (req: Request, res: Response) => {
   const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
     req.body;
 
@@ -124,19 +126,22 @@ router.post('/api/attractions', requireAdmin, async (req: Request, res: Response
   }
 
   try {
-    const result = await attractionService.createAttraction({
-      name,
-      country_id: Number(country_id),
-      state_id: state_id ? Number(state_id) : null,
-      state_ids: Array.isArray(state_ids)
-        ? state_ids.map(Number).filter((n) => !isNaN(n))
-        : undefined,
-      type_ids: Array.isArray(type_ids) ? type_ids.map(Number) : [],
-      lat: parseFloat(lat),
-      lng: parseFloat(lng),
-      last_visited,
-      wiki_term,
-    });
+    const result = await attractionService.createAttraction(
+      {
+        name,
+        country_id: Number(country_id),
+        state_id: state_id ? Number(state_id) : null,
+        state_ids: Array.isArray(state_ids)
+          ? state_ids.map(Number).filter((n) => !isNaN(n))
+          : undefined,
+        type_ids: Array.isArray(type_ids) ? type_ids.map(Number) : [],
+        lat: parseFloat(lat),
+        lng: parseFloat(lng),
+        last_visited,
+        wiki_term,
+      },
+      res.locals.actor.id
+    );
 
     return res.status(201).json({
       message: 'Attraction added successfully.',
@@ -153,7 +158,7 @@ router.get('/api/attractions/:id', async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
-    const attraction = await attractionService.getAttractionById(id);
+    const attraction = await attractionService.getAttractionById(id, await travelerId(req));
 
     if (!attraction) {
       return res.status(404).json({ error: 'Attraction not found.' });
@@ -179,19 +184,23 @@ router.put('/api/attractions/:id', requireAdmin, async (req: Request, res: Respo
   }
 
   try {
-    const result = await attractionService.updateAttraction(id, {
-      name,
-      country_id: Number(country_id),
-      state_id: state_id ? Number(state_id) : null,
-      state_ids: Array.isArray(state_ids)
-        ? state_ids.map(Number).filter((n) => !isNaN(n))
-        : undefined,
-      type_ids: Array.isArray(type_ids) ? type_ids.map(Number) : [],
-      lat: parseFloat(lat),
-      lng: parseFloat(lng),
-      last_visited,
-      wiki_term,
-    });
+    const result = await attractionService.updateAttraction(
+      id,
+      {
+        name,
+        country_id: Number(country_id),
+        state_id: state_id ? Number(state_id) : null,
+        state_ids: Array.isArray(state_ids)
+          ? state_ids.map(Number).filter((n) => !isNaN(n))
+          : undefined,
+        type_ids: Array.isArray(type_ids) ? type_ids.map(Number) : [],
+        lat: parseFloat(lat),
+        lng: parseFloat(lng),
+        last_visited,
+        wiki_term,
+      },
+      res.locals.actor.id
+    );
 
     if (!result.success) {
       return res.status(404).json({ error: 'Attraction not found.' });

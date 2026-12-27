@@ -449,7 +449,7 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
       lng: +formValue.lng,
       country_id: formValue.country_id,
       state_id: formValue.state_id || undefined,
-      last_visited: this.formatDate(formValue.last_visited),
+      last_visited: this.formatDate(formValue.last_visited) ?? null,
       wiki_term: formValue.wiki_term || undefined,
     };
 

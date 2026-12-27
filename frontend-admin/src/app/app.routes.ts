@@ -1,6 +1,9 @@
 import { Route } from '@angular/router';
-import { adminGuard } from '@shared/services';
+import { adminGuard, authGuard } from '@shared/services';
 import { unsavedChangesGuard } from './guards/unsaved-changes.guard';
+
+/** Pages for admins only. Other signed-in users go to their photos instead. */
+const adminOnly = { canActivate: [adminGuard], data: { unauthorizedRoute: '/photos' } };
 
 export const appRoutes: Route[] = [
   {
@@ -13,21 +16,21 @@ export const appRoutes: Route[] = [
     title: 'Dashboard',
     loadComponent: () =>
       import('./pages/dashboard/dashboard.component').then((m) => m.DashboardComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
   },
   {
     path: 'users',
     title: 'Users',
     loadComponent: () =>
       import('./pages/users-list/users-list.component').then((m) => m.UsersListComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
   },
   {
     path: 'users/new',
     title: 'Add User',
     loadComponent: () =>
       import('./pages/user-edit/user-edit.component').then((m) => m.UserEditComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -35,7 +38,7 @@ export const appRoutes: Route[] = [
     title: 'Edit User',
     loadComponent: () =>
       import('./pages/user-edit/user-edit.component').then((m) => m.UserEditComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -45,14 +48,14 @@ export const appRoutes: Route[] = [
       import('./pages/countries-list/countries-list.component').then(
         (m) => m.CountriesListComponent
       ),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
   },
   {
     path: 'countries/new',
     title: 'Add Country',
     loadComponent: () =>
       import('./pages/country-edit/country-edit.component').then((m) => m.CountryEditComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -60,7 +63,7 @@ export const appRoutes: Route[] = [
     title: 'Edit Country',
     loadComponent: () =>
       import('./pages/country-edit/country-edit.component').then((m) => m.CountryEditComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -68,14 +71,14 @@ export const appRoutes: Route[] = [
     title: 'States',
     loadComponent: () =>
       import('./pages/states-list/states-list.component').then((m) => m.StatesListComponent),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
   },
   {
     path: 'states/new',
     title: 'Add State',
     loadComponent: () =>
       import('./pages/state-edit/state-edit.component').then((m) => m.StateEditComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -83,7 +86,7 @@ export const appRoutes: Route[] = [
     title: 'Edit State',
     loadComponent: () =>
       import('./pages/state-edit/state-edit.component').then((m) => m.StateEditComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -91,14 +94,14 @@ export const appRoutes: Route[] = [
     title: 'Cities',
     loadComponent: () =>
       import('./pages/cities-list/cities-list.component').then((m) => m.CitiesListComponent),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
   },
   {
     path: 'cities/new',
     title: 'Add City',
     loadComponent: () =>
       import('./pages/city-edit/city-edit.component').then((m) => m.CityEditComponent),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -106,7 +109,7 @@ export const appRoutes: Route[] = [
     title: 'Edit City',
     loadComponent: () =>
       import('./pages/city-edit/city-edit.component').then((m) => m.CityEditComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -116,7 +119,7 @@ export const appRoutes: Route[] = [
       import('./pages/attraction-types/attraction-types.component').then(
         (m) => m.AttractionTypesComponent
       ),
-    canActivate: [adminGuard],
+    ...adminOnly,
   },
   {
     path: 'attractions',
@@ -125,7 +128,7 @@ export const appRoutes: Route[] = [
       import('./pages/attractions-list/attractions-list.component').then(
         (m) => m.AttractionsListComponent
       ),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
   },
   {
     path: 'attractions/new',
@@ -134,7 +137,7 @@ export const appRoutes: Route[] = [
       import('./pages/attraction-edit/attraction-edit.component').then(
         (m) => m.AttractionEditComponent
       ),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
   },
   {
     path: 'attractions/:id',
@@ -143,35 +146,35 @@ export const appRoutes: Route[] = [
       import('./pages/attraction-edit/attraction-edit.component').then(
         (m) => m.AttractionEditComponent
       ),
-    canActivate: [adminGuard],
+    ...adminOnly,
   },
   {
     path: 'photos',
     title: 'Photos',
     loadComponent: () =>
       import('./pages/photos-list/photos-list.component').then((m) => m.PhotosListComponent),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
   },
   {
     path: 'analytics',
     title: 'Analytics',
     loadComponent: () =>
       import('./pages/analytics/analytics.component').then((m) => m.AnalyticsComponent),
-    canActivate: [adminGuard],
+    ...adminOnly,
   },
   {
     path: 'trips',
     title: 'Trips',
     loadComponent: () =>
       import('./pages/trips-list/trips-list.component').then((m) => m.TripsListComponent),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
   },
   {
     path: 'trips/new',
     title: 'Create Trip',
     loadComponent: () =>
       import('./pages/trip-create/trip-create.component').then((m) => m.TripCreateComponent),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -179,7 +182,7 @@ export const appRoutes: Route[] = [
     title: 'Edit Trip',
     loadComponent: () =>
       import('./pages/trip-edit/trip-edit.component').then((m) => m.TripEditComponent),
-    canActivate: [adminGuard],
+    canActivate: [authGuard],
     canDeactivate: [unsavedChangesGuard],
   },
   {

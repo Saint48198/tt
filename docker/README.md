@@ -33,7 +33,7 @@ Run this once against the empty local database, replacing the dump path.
 docker compose --env-file docker/compose.env exec -T db pg_restore --exit-on-error --single-transaction --no-owner --no-privileges -U postgres --role=trip_tracker -d trip_tracker < /path/to/test.dump
 ```
 
-api/data/init.ts creates the tables and triggers in an empty database, but no
+api/data/init.ts creates the tables in an empty database, but no
 application data. The images do not include or run it. No database files,
 local avatars or credentials are copied into the images.
 
@@ -53,11 +53,14 @@ docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP
 ```
 
 Then apply the last-visited trigger fix and the photo content hash. Both are
-safe to repeat. The API needs the content_hash column to save photos.
+safe to repeat. The API needs the content_hash column to save photos. The third
+gives visited dates and trips an owner: the only active admin gets the existing
+ones. It copies dates once, so keep the API stopped until the new release runs.
 
 ```sh
 docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/fix-last-visited-triggers.sql
 docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/add-photo-content-hash.sql
+docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/add-user-visits.sql
 ```
 
 3. Keep the API stopped. Verify the **source photos'** bucket and region
@@ -75,17 +78,17 @@ photo_sql() {
 }
 photo_sql <<'SQL'
 SELECT count(*) AS total,
-       count(*) FILTER (WHERE photo_id LIKE 'uploads/%'
+       count(*) FILTER (WHERE photo_id ~ '^([^/]+/)?uploads/'
                         AND url IS DISTINCT FROM :'photo_base_url' || photo_id) AS to_update,
        count(*) FILTER (WHERE url = :'photo_base_url' || photo_id) AS current_urls,
-       count(*) FILTER (WHERE photo_id IS NULL OR photo_id NOT LIKE 'uploads/%') AS outside_scope
+       count(*) FILTER (WHERE photo_id IS NULL OR photo_id !~ '^([^/]+/)?uploads/') AS outside_scope
 FROM public.photos;
 SQL
 ```
 
 4. Apply the [photo URL backfill](../api/data/migrations/backfill-photo-urls.sql)
-   before starting the API. It changes only the stored URL for keys under
-   `uploads/`, including disabled photos. It makes no S3 requests. Confirm
+   before starting the API. It changes only the stored URL for keys in
+   an `uploads/` folder, including disabled photos. It makes no S3 requests. Confirm
    the first UPDATE count matches the preview and the second reports zero.
    Stop on any error, unexpected count, missing row, or change outside the URL
    column. The temporary comparison table disappears when psql exits.
@@ -138,3 +141,10 @@ docker compose --env-file docker/compose.env down
 
 The pgdata and uploads volumes survive ordinary shutdown. Back up both separately.
 Photos in S3 remain external. The web service alone publishes a port.
+
+## Photo folders in S3
+
+New photos are stored as `{username}/uploads/{country}/{file}`. Older photos use
+`uploads/{country}/{file}` until [the move script](../api/data/move-photos-to-user-folders.cjs)
+has run. The app reads both. The AWS policies must allow the new folders before
+the API that writes to them is deployed. The script explains its steps at the top.

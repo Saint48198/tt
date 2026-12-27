@@ -177,7 +177,7 @@ export class StateEditComponent implements OnInit, HasUnsavedChanges {
       name: formValue.name,
       abbr: formValue.abbr || undefined,
       country_id: formValue.country_id,
-      last_visited: this.formatDate(formValue.last_visited),
+      last_visited: this.formatDate(formValue.last_visited) ?? null,
     };
 
     const request$ =

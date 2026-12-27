@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
+import { AuthService } from '@shared/services';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -105,7 +106,11 @@ export class LocationTabComponent implements AfterViewInit, OnDestroy {
     );
   });
 
+  /** Only admins manage states. */
+  private readonly isAdmin = inject(AuthService).hasRole('admin');
+
   canAddState = computed(() => {
+    if (!this.isAdmin) return false;
     const geo = this.reverseGeo();
     const country = this.resolvedCountry();
     if (!geo?.state || geo.state === 'Unknown State' || !country) return false;

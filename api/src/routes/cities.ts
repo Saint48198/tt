@@ -1,5 +1,6 @@
-import { requireAdmin } from '../utils/authUtil';
+import { requireAdmin, requireUser } from '../utils/authUtil';
 import { hasCoordinates } from '../utils/coordinates';
+import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
 import { cityService, DuplicateCityError } from '../services/cityService';
 
@@ -33,6 +34,7 @@ router.get('/api/cities', async (req: Request, res: Response) => {
       sortBy: sortByStr,
       sort: sortOrderStr,
       includeDisabled: includeDisabled === 'true',
+      userId: await travelerId(req),
     });
     return res.status(200).json(result);
   } catch (error) {
@@ -43,7 +45,7 @@ router.get('/api/cities', async (req: Request, res: Response) => {
 });
 
 // POST /api/cities
-router.post('/api/cities', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/cities', requireUser, async (req: Request, res: Response) => {
   const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = req.body;
 
   if (!name || !country_id || !hasCoordinates(lat, lng)) {
@@ -53,15 +55,18 @@ router.post('/api/cities', requireAdmin, async (req: Request, res: Response) => 
   }
 
   try {
-    const result = await cityService.createCity({
-      name,
-      lat,
-      lng,
-      state_id,
-      country_id,
-      last_visited,
-      wiki_term,
-    });
+    const result = await cityService.createCity(
+      {
+        name,
+        lat,
+        lng,
+        state_id,
+        country_id,
+        last_visited,
+        wiki_term,
+      },
+      res.locals.actor.id
+    );
 
     return res.status(201).json({
       message: 'City added successfully.',
@@ -81,7 +86,7 @@ router.get('/api/cities/:id', async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
-    const city = await cityService.getCityById(id);
+    const city = await cityService.getCityById(id, await travelerId(req));
 
     if (!city) {
       return res.status(404).json({ error: 'City not found.' });
@@ -106,15 +111,19 @@ router.put('/api/cities/:id', requireAdmin, async (req: Request, res: Response) 
   }
 
   try {
-    const result = await cityService.updateCity(id, {
-      name,
-      lat,
-      lng,
-      state_id,
-      country_id,
-      last_visited,
-      wiki_term,
-    });
+    const result = await cityService.updateCity(
+      id,
+      {
+        name,
+        lat,
+        lng,
+        state_id,
+        country_id,
+        last_visited,
+        wiki_term,
+      },
+      res.locals.actor.id
+    );
 
     if (!result.success) {
       return res.status(404).json({ error: 'City not found.' });

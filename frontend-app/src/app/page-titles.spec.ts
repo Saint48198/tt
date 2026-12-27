@@ -43,7 +43,7 @@ describe('Page titles', () => {
     const harness = await RouterTestingHarness.create('/traveler/trips/7');
     expect(tabTitle()).toBe('Trip Details | Travel Tracker');
     TestBed.inject(HttpTestingController)
-      .expectOne((request) => request.url.endsWith('/trips/7'))
+      .expectOne((request) => request.urlWithParams.endsWith('/trips/7?username=traveler'))
       .flush({ id: 7, name: 'Summer in Italy', plan: [] });
     harness.detectChanges();
     expect(tabTitle()).toBe('Summer in Italy | Travel Tracker');

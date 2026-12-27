@@ -68,7 +68,7 @@ export class TripsComponent implements OnInit {
   loadTrips(): void {
     this.loading.set(true);
     this.error.set(null);
-    this.tripService.getTrips().subscribe({
+    this.tripService.getTrips(this.username()).subscribe({
       next: (trips) => {
         // Parse plan if it's a JSON string
         const parsed = trips.map((t) => ({

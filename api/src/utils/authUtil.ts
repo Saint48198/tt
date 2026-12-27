@@ -58,7 +58,9 @@ function authorize(allowed: (actor: JWTPayload, req: Request) => boolean): Reque
   };
 }
 
-const isAdmin = (actor: JWTPayload) => actor.roles.includes('admin');
+export const isAdmin = (actor: JWTPayload) => actor.roles.includes('admin');
+/** Any signed-in user */
+export const requireUser = authorize(() => true);
 export const requireAdmin = authorize(isAdmin);
 export const requireSelfOrAdmin = authorize(
   (actor, req) => String(actor.id) === req.params.id || isAdmin(actor)

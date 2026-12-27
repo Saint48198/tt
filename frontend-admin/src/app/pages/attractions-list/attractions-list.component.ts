@@ -29,8 +29,10 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { AttractionsService } from '../../services/attractions.service';
+import { AuthService } from '@shared/services';
 import { CountriesService } from '../../services/countries.service';
 import { Attraction, AttractionListParams, AttractionListResponse, Country } from '@shared/types';
+import { VisitsService } from '../../services/visits.service';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
 
 @Component({
@@ -69,6 +71,9 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly visitsService = inject(VisitsService);
+  /** Users share these entries, so others can only change their own visited dates. */
+  readonly isAdmin = inject(AuthService).hasRole('admin');
   private searchTimeout: ReturnType<typeof setTimeout> | null = null;
 
   private static readonly SORT_STORAGE_KEY = 'attractions_sort';
@@ -304,6 +309,13 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
       this.paginator.firstPage();
     }
     this.reload();
+  }
+
+  editVisit(attraction: Attraction): void {
+    this.visitsService
+      .editDate('attraction', attraction)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.reload((this.paginator?.pageIndex || 0) + 1));
   }
 
   deleteAttraction(attraction: Attraction): void {

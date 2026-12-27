@@ -59,10 +59,10 @@ export class ExploreDetailService {
    * Load a city detail: fetches full city, triggers wiki + photos.
    * Returns an Observable that completes when the city is loaded.
    */
-  loadCityDetail$(city: ExploreCity): Observable<void> {
+  loadCityDetail$(city: ExploreCity, username: string): Observable<void> {
     this.reset();
     this.entityType.set('city');
-    return this.exploreService.getCityById(city.id).pipe(
+    return this.exploreService.getCityById(username, city.id).pipe(
       catchError(() => {
         // Fallback to the basic city data we already have
         return [city];
@@ -80,10 +80,10 @@ export class ExploreDetailService {
    * Load an attraction detail: fetches full attraction, triggers wiki + photos.
    * Returns an Observable that completes when the attraction is loaded.
    */
-  loadAttractionDetail$(attraction: ExploreAttraction): Observable<void> {
+  loadAttractionDetail$(attraction: ExploreAttraction, username: string): Observable<void> {
     this.reset();
     this.entityType.set('attraction');
-    return this.exploreService.getAttractionById(attraction.id).pipe(
+    return this.exploreService.getAttractionById(username, attraction.id).pipe(
       catchError(() => {
         return [attraction];
       }),

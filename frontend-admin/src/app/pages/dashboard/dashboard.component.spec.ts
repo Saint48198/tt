@@ -58,42 +58,17 @@ describe('Admin session', () => {
     expect(navigate).toHaveBeenCalledWith(['/login'], { replaceUrl: true });
   });
 
-  it('revokes a member session when admin sign-in is denied', async () => {
+  it('keeps a member who is not an admin signed in', async () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     const fixture = TestBed.createComponent(LoginComponent);
     const login = fixture.componentInstance;
     login.loginForm.patchValue({ username: 'fixture', password: 'example' });
     login.onSubmit();
     loginResponse(['user']);
-    expect(login.isLoading()).toBe(true);
-    http.expectOne('/api/logout').flush({});
     await fixture.whenStable();
-    expect(auth.currentUser).toBeNull();
-    expect(login.isLoading()).toBe(false);
-    expect(login.errorMessage()).toMatch(/denied/i);
-  });
-
-  it('keeps the session and explains when the sign-out after a denied sign-in fails', async () => {
-    const fixture = TestBed.createComponent(LoginComponent);
-    const login = fixture.componentInstance;
-    login.loginForm.patchValue({ username: 'fixture', password: 'example' });
-    login.onSubmit();
-    loginResponse(['user']);
-    http.expectOne('/api/logout').error(new ProgressEvent('error'));
-    await fixture.whenStable();
-    expect(auth.currentUser).not.toBeNull();
-    expect(login.isLoading()).toBe(false);
-    expect(login.errorMessage()).toBe('Access denied. Sign out failed. Please try again.');
-  });
-
-  it('finishes the sign-out when the sign-in page is closed meanwhile', async () => {
-    const fixture = TestBed.createComponent(LoginComponent);
-    fixture.componentInstance.loginForm.patchValue({ username: 'fixture', password: 'example' });
-    fixture.componentInstance.onSubmit();
-    loginResponse(['user']);
-    fixture.destroy();
-    http.expectOne('/api/logout').flush({});
-    await TestBed.inject(ApplicationRef).whenStable();
-    expect(auth.currentUser).toBeNull();
+    expect(auth.isAuthenticated()).toBe(true);
+    expect(login.errorMessage()).toBe('');
+    expect(navigate).toHaveBeenCalledWith('/');
   });
 
   it('sends one sign-out request for a repeated click', async () => {

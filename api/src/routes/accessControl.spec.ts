@@ -9,6 +9,12 @@ import { photoService } from '../services/photoService';
 import users from './users';
 import roles from './roles';
 import photos from './photos';
+import cities from './cities';
+import attractions from './attractions';
+import tags from './tags';
+import { cityService } from '../services/cityService';
+import { attractionService } from '../services/attractionService';
+import { photoUrl } from '../utils/photoStorage';
 import session from './session';
 import { sessionService } from '../services/sessionService';
 import { DuplicateUserError, userService } from '../services/userService';
@@ -23,6 +29,13 @@ jest.mock('../services/photoService', () => ({
     uploadPhotos: jest.fn(),
     bulkRemovePhotos: jest.fn(),
     getPhotosForMap: jest.fn().mockResolvedValue([]),
+    getAllPhotosMerged: jest.fn().mockResolvedValue({ photos: [] }),
+    addPhotoToDb: jest.fn().mockResolvedValue({ id: 9 }),
+    bulkAddPhotos: jest.fn().mockResolvedValue({ duplicates: [] }),
+    removePhoto: jest.fn(),
+    suggestTitles: jest.fn(),
+    // Photo 1 belongs to the member and photo 2 to the admin
+    getPhotoOwnerId: jest.fn(async (id: number) => (id <= 2 ? id : undefined)),
   },
 }));
 
@@ -56,7 +69,7 @@ beforeAll(async () => {
   });
   (db.run as jest.Mock).mockResolvedValue({ rowCount: 1 });
   const app = express();
-  app.use(express.json(), cookieParser(), session, users, roles, photos);
+  app.use(express.json(), cookieParser(), session, users, roles, photos, cities, attractions, tags);
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
@@ -95,20 +108,52 @@ it.each([
   'PUT roles/2',
   'POST roles',
   'DELETE roles/2',
-  'POST photos/upload',
+  'GET photos',
   'PATCH photos/2',
   'DELETE photos/2',
+  'POST photos/add',
+  'POST photos/add/cities/2',
   'POST photos/bulk/add',
-  'DELETE photos/remove/city/2',
+  'DELETE photos/remove/cities/2',
+  'PUT cities/2',
+  'DELETE cities/2',
+  'POST cities/2/aliases',
+  'DELETE cities/2/aliases/3',
+  'PUT attractions/2',
+  'DELETE attractions/2',
+  'POST attractions/2/aliases',
+  'DELETE attractions/2/aliases/3',
+  'POST attraction-types',
+  'PUT attraction-types/2',
+  'DELETE attraction-types/2',
+  'POST tags/cleanup',
+  'POST tags/merge',
 ])('blocks signed-out and unauthorized requests to %s', async (route) => {
   const [method, path] = route.split(' ');
-  const body = { userId: 2, country_id: 2, email: 'changed@example.test', roles: ['admin'] };
+  const foreign = {
+    photo_id: 'admin/uploads/italy/a.jpg',
+    url: photoUrl('admin/uploads/italy/a.jpg'),
+  };
+  const body = {
+    ...foreign,
+    userId: 2,
+    country_id: 2,
+    email: 'changed@example.test',
+    roles: ['admin'],
+    photoId: 2,
+    entityType: 'cities',
+    entityId: 2,
+    photos: [foreign],
+  };
   expect((await request(method, path, undefined, body)).status).toBe(401);
   expect((await request(method, path, memberToken, body)).status).toBe(403);
   expect(db.run).not.toHaveBeenCalled();
   expect(photoService.updatePhoto).not.toHaveBeenCalled();
   expect(photoService.uploadPhotos).not.toHaveBeenCalled();
   expect(photoService.deletePhotoById).not.toHaveBeenCalled();
+  expect(photoService.addPhotoToDb).not.toHaveBeenCalled();
+  expect(photoService.bulkAddPhotos).not.toHaveBeenCalled();
+  expect(photoService.removePhoto).not.toHaveBeenCalled();
 });
 
 it('allows self-service edits and blocks credential, role and avatar overrides', async () => {
@@ -172,6 +217,69 @@ it('allows administrators to move and delete photos', async () => {
   expect(photoService.updatePhoto).toHaveBeenCalledTimes(1);
   expect((await request('DELETE', 'photos/2', adminToken)).status).toBe(200);
   expect(photoService.deletePhotoById).toHaveBeenCalledWith(2);
+});
+
+describe('signed-in users who are not admins', () => {
+  const own = {
+    photo_id: 'member/uploads/italy/a.jpg',
+    url: photoUrl('member/uploads/italy/a.jpg'),
+  };
+
+  it('changes and deletes own photos', async () => {
+    expect((await request('PATCH', 'photos/1', memberToken, { caption: 'Mine' })).status).toBe(200);
+    expect((await request('DELETE', 'photos/1', memberToken)).status).toBe(200);
+    const removal = await request('DELETE', 'photos/remove/cities/3', memberToken, { photoId: 1 });
+    expect(removal.status).toBe(200);
+    expect(photoService.updatePhoto).toHaveBeenCalledTimes(1);
+    expect(photoService.deletePhotoById).toHaveBeenCalledWith(1);
+    expect(photoService.removePhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a missing photo', async () => {
+    expect((await request('PATCH', 'photos/7', memberToken, {})).status).toBe(404);
+    expect((await request('DELETE', 'photos/abc', memberToken)).status).toBe(400);
+  });
+
+  it('lists only own photos, and all photos for an admin', async () => {
+    expect((await request('GET', 'photos/all', undefined)).status).toBe(401);
+    expect((await request('GET', 'photos/all?userId=2', memberToken)).status).toBe(200);
+    expect(photoService.getAllPhotosMerged).toHaveBeenLastCalledWith(
+      expect.objectContaining({ userId: 1 })
+    );
+    expect((await request('GET', 'photos/all', adminToken)).status).toBe(200);
+    expect(photoService.getAllPhotosMerged).toHaveBeenLastCalledWith(
+      expect.objectContaining({ userId: undefined })
+    );
+  });
+
+  it('saves own uploads under the own account', async () => {
+    const added = await request('POST', 'photos/add', memberToken, { ...own, user_id: 2 });
+    expect(added.status).toBe(201);
+    expect(photoService.addPhotoToDb).toHaveBeenCalledWith(expect.objectContaining({ user_id: 1 }));
+    const body = { entityType: 'cities', entityId: 3, photos: [own], userId: '2' };
+    expect((await request('POST', 'photos/bulk/add', memberToken, body)).status).toBe(201);
+    expect(photoService.bulkAddPhotos).toHaveBeenCalledWith({ ...body, userId: '1' });
+  });
+
+  it.each(['cities', 'attractions'])('adds %s', async (entity) => {
+    const spies = [
+      jest.spyOn(cityService, 'createCity').mockResolvedValue({ id: 5 }),
+      jest.spyOn(attractionService, 'createAttraction').mockResolvedValue({ id: 5 }),
+    ];
+    const body = { name: 'Rome', country_id: 1, lat: 41.9, lng: 12.5 };
+    expect((await request('POST', entity, undefined, body)).status).toBe(401);
+    expect((await request('POST', entity, memberToken, body)).status).toBe(201);
+    spies.forEach((spy) => spy.mockRestore());
+  });
+
+  it.each(['photos/suggest-titles', 'tags/suggest'])(
+    'does not let %s fetch other addresses',
+    async (path) => {
+      const body = { imageUrl: origin + '/api/photos/map' };
+      expect((await request('POST', path, memberToken, body)).status).toBe(400);
+      expect(photoService.getPhotosForMap).not.toHaveBeenCalled();
+    }
+  );
 });
 
 it('uses the authenticated owner for bulk removal and keeps map reads public', async () => {

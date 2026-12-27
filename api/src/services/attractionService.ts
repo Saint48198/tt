@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { joinVisits, visitService } from './visitService';
 
 interface AttractionType {
   id: number;
@@ -54,6 +55,8 @@ interface ListAttractionsOptions {
   sortBy?: string;
   sortOrder?: string;
   includeDisabled?: boolean;
+  /** Whose visited dates to include */
+  userId?: number | null;
 }
 
 interface CreateAttractionData {
@@ -66,7 +69,7 @@ interface CreateAttractionData {
   type_ids?: number[];
   lat: number;
   lng: number;
-  last_visited?: string;
+  last_visited?: string | null;
   wiki_term?: string;
 }
 
@@ -80,7 +83,7 @@ interface UpdateAttractionData {
   type_ids?: number[];
   lat?: number;
   lng?: number;
-  last_visited?: string;
+  last_visited?: string | null;
   wiki_term?: string;
 }
 
@@ -280,6 +283,7 @@ class AttractionService {
       sortBy = 'attractions.name',
       sortOrder = 'asc',
       includeDisabled = false,
+      userId = null,
     } = options;
 
     let sortByStr = sortBy.toString();
@@ -326,13 +330,16 @@ class AttractionService {
 
     const baseSelect = `
       SELECT attractions.id, attractions.name, attractions.country_id, attractions.lat, attractions.lng,
-             attractions.last_visited, attractions.wiki_term,
+             v.last_visited, attractions.wiki_term,
              attractions.created_date, attractions.updated_date, attractions.disabled_date,
              countries.name AS country_name
       FROM attractions
       JOIN countries ON attractions.country_id = countries.id
+      ${joinVisits('attraction', 'attractions.id', paramIdx++)}
       ${whereClause}
       ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()}`;
+
+    params.push(userId);
 
     if (all) {
       const attractions = await db.all<Attraction>(baseSelect, params);
@@ -391,16 +398,20 @@ class AttractionService {
     return { attractions, total: Number(totalRow?.total ?? 0), page, limit };
   }
 
-  public async getAttractionById(id: number | string): Promise<Attraction | undefined> {
+  public async getAttractionById(
+    id: number | string,
+    userId: number | null = null
+  ): Promise<Attraction | undefined> {
     const attraction = await db.get<Attraction>(
       `SELECT attractions.id, attractions.name,
-              attractions.lat, attractions.lng, attractions.last_visited, attractions.wiki_term,
+              attractions.lat, attractions.lng, v.last_visited, attractions.wiki_term,
               attractions.created_date, attractions.updated_date, attractions.disabled_date,
               countries.id as country_id, countries.name as country_name
        FROM attractions
        JOIN countries ON attractions.country_id = countries.id
+       ${joinVisits('attraction', 'attractions.id', 2)}
        WHERE attractions.id = $1 AND attractions.disabled_date IS NULL`,
-      [id]
+      [id, userId]
     );
     if (attraction) {
       await this.attachTypes([attraction]);
@@ -410,16 +421,20 @@ class AttractionService {
     return attraction;
   }
 
-  public async createAttraction(data: CreateAttractionData): Promise<{ id: number }> {
+  public async createAttraction(
+    data: CreateAttractionData,
+    userId: number
+  ): Promise<{ id: number }> {
     const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
       data;
 
     const result = await db.run(
-      `INSERT INTO attractions (name, country_id, lat, lng, last_visited, wiki_term)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [name, country_id, lat, lng, last_visited || null, wiki_term]
+      `INSERT INTO attractions (name, country_id, lat, lng, wiki_term)
+       VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [name, country_id, lat, lng, wiki_term]
     );
     const attractionId = result.rows[0].id;
+    await visitService.setVisit(userId, 'attraction', attractionId, last_visited);
 
     if (type_ids && type_ids.length > 0) {
       await this.setTypes(attractionId, type_ids);
@@ -436,16 +451,19 @@ class AttractionService {
 
   public async updateAttraction(
     id: number | string,
-    data: UpdateAttractionData
+    data: UpdateAttractionData,
+    userId: number
   ): Promise<{ success: boolean; changes: number }> {
     const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
       data;
 
     const result = await db.run(
       `UPDATE attractions SET name=$1, country_id=$2,
-       lat=$3, lng=$4, last_visited=$5, wiki_term=$6, updated_date=NOW() WHERE id=$7`,
-      [name, country_id, lat, lng, last_visited || null, wiki_term, id]
+       lat=$3, lng=$4, wiki_term=$5, updated_date=NOW() WHERE id=$6`,
+      [name, country_id, lat, lng, wiki_term, id]
     );
+    if (result.rowCount > 0)
+      await visitService.setVisit(userId, 'attraction', Number(id), last_visited);
 
     if (type_ids !== undefined) {
       await this.setTypes(Number(id), type_ids);
@@ -522,7 +540,7 @@ class AttractionService {
     const lower = name.toLowerCase().trim();
 
     let attraction = await db.get<Attraction>(
-      `SELECT attractions.*, countries.name AS country_name
+      `SELECT attractions.*, NULL AS last_visited, countries.name AS country_name
        FROM attractions
        LEFT JOIN countries ON attractions.country_id = countries.id
        WHERE attractions.disabled_date IS NULL
@@ -537,7 +555,7 @@ class AttractionService {
       );
       if (aliasRow) {
         attraction = await db.get<Attraction>(
-          `SELECT attractions.*, countries.name AS country_name
+          `SELECT attractions.*, NULL AS last_visited, countries.name AS country_name
            FROM attractions
            LEFT JOIN countries ON attractions.country_id = countries.id
            WHERE attractions.id = $1 AND attractions.disabled_date IS NULL`,

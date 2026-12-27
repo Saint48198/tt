@@ -9,8 +9,16 @@ import path from 'path';
 import ExifReader from 'exifreader';
 import { createHash, randomUUID } from 'crypto';
 import { db } from '../db';
+import { visitService, VisitedType } from './visitService';
 import { convertImage } from '../utils/convertImage';
 import { hasCoordinates } from '../utils/coordinates';
+import {
+  countrySlugOfKey,
+  photoBucket,
+  photoKey,
+  photoRegion,
+  photoUrl,
+} from '../utils/photoStorage';
 
 // --- Interfaces (unchanged public contract) ---
 
@@ -44,6 +52,8 @@ interface UploadFile {
   originalFilename?: string;
 }
 interface UploadPhotosRequest {
+  /** Owner of the photos. Their name is the root folder in S3. */
+  username: string;
   files: UploadFile[];
   visibility?: string;
   tags?: string;
@@ -161,13 +171,13 @@ class PhotoService {
 
   private constructor() {
     this.s3 = new S3Client({
-      region: process.env.AWS_REGION || 'us-east-2',
+      region: photoRegion(),
       credentials: {
         accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
         secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || '',
       },
     });
-    this.bucket = process.env.S3_PHOTO_BUCKET || 'app-tt-photos';
+    this.bucket = photoBucket();
   }
 
   private async ensureTable(): Promise<void> {
@@ -196,17 +206,10 @@ class PhotoService {
   // --- S3 Helpers ---
 
   /**
-   * Build the S3 object key: uploads/{country}/{uuid}.{ext}
+   * Build the S3 object key: {username}/uploads/{country}/{uuid}.{ext}
    */
-  private buildS3Key(ext: string, country?: string): string {
-    const slug = country
-      ? country
-          .toLowerCase()
-          .replace(/\s+/g, '-')
-          .replace(/[^a-z0-9-]/g, '')
-      : 'uncategorized';
-    const uuid = randomUUID();
-    return `uploads/${slug}/${uuid}.${ext}`;
+  private buildS3Key(username: string, ext: string, country?: string): string {
+    return photoKey(username, `${randomUUID()}.${ext}`, country);
   }
 
   /**
@@ -268,8 +271,7 @@ class PhotoService {
    * Get the public URL for an S3 object key.
    */
   private getPublicUrl(key: string): string {
-    const region = process.env.AWS_REGION || 'us-east-2';
-    return `https://${this.bucket}.s3.${region}.amazonaws.com/${key}`;
+    return photoUrl(key);
   }
 
   /**
@@ -525,19 +527,14 @@ class PhotoService {
       resolvedCountryId = attr?.country_id || null;
       if (!state_id && attr?.state_id) state_id = attr.state_id;
     }
-    // Last resort: extract country slug from S3 key (uploads/{country-slug}/{uuid}.ext)
-    if (!resolvedCountryId && photo_id) {
-      const parts = photo_id.split('/');
-      if (parts.length >= 3 && parts[0] === 'uploads') {
-        const slug = parts[1];
-        if (slug && slug !== 'uncategorized') {
-          const country = await db.get<{ id: number }>(
-            `SELECT id FROM countries WHERE LOWER(REPLACE(name, ' ', '-')) = $1 AND disabled_date IS NULL`,
-            [slug]
-          );
-          resolvedCountryId = country?.id || null;
-        }
-      }
+    // Last resort: use the country in the S3 key
+    const countrySlug = resolvedCountryId ? undefined : countrySlugOfKey(photo_id);
+    if (countrySlug) {
+      const country = await db.get<{ id: number }>(
+        `SELECT id FROM countries WHERE LOWER(REPLACE(name, ' ', '-')) = $1 AND disabled_date IS NULL`,
+        [countrySlug]
+      );
+      resolvedCountryId = country?.id || null;
     }
 
     if (city_id) {
@@ -583,14 +580,8 @@ class PhotoService {
       await this.setTagsForPhoto(newId, params.tags);
     }
 
-    // Update last_visited on any linked entities based on the photo's capture date
-    await this.updateLastVisitedFromPhoto(
-      newId,
-      city_id,
-      attraction_id,
-      state_id,
-      resolvedCountryId
-    );
+    // Record the visit to the linked places, using the photo's capture date
+    await this.recordVisitFromPhoto(newId, city_id, attraction_id, state_id, resolvedCountryId);
 
     return { id: newId };
   }
@@ -1193,8 +1184,7 @@ class PhotoService {
       const contentType = format === 'png' ? 'image/png' : 'image/jpeg';
       const ext = format === 'png' ? 'png' : 'jpg';
 
-      // Build S3 key with country folder structure
-      const s3Key = this.buildS3Key(ext, country);
+      const s3Key = this.buildS3Key(request.username, ext, country);
 
       // Upload to S3
       console.log(`[photoService]   stage=s3-upload key=${s3Key}`);
@@ -1351,14 +1341,21 @@ class PhotoService {
       params.push(resolvedCountryId);
     }
     if (resolvedCountryId != null) {
-      const photo = await db.get<{ photo_id: string; country_id: number | null; name: string }>(
-        'SELECT p.photo_id, p.country_id, c.name FROM photos p JOIN countries c ON c.id = $2 WHERE p.id = $1',
+      const photo = await db.get<{
+        photo_id: string;
+        country_id: number | null;
+        name: string;
+        username: string;
+      }>(
+        `SELECT p.photo_id, p.country_id, c.name, u.username
+         FROM photos p JOIN countries c ON c.id = $2 JOIN users u ON u.id = p.user_id
+         WHERE p.id = $1`,
         [photoId, resolvedCountryId]
       );
       // S3 keys are grouped by country, so only a new country moves the file.
       if (photo?.photo_id && photo.name && photo.country_id !== Number(resolvedCountryId)) {
         const ext = path.extname(photo.photo_id).slice(1) || 'jpg';
-        const newKey = this.buildS3Key(ext, photo.name);
+        const newKey = this.buildS3Key(photo.username, ext, photo.name);
         await this.copyS3Object(photo.photo_id, newKey);
         move = { originalKey: photo.photo_id, newKey };
         setClauses.push(`photo_id = $${idx++}`, `url = $${idx++}`);
@@ -1392,26 +1389,20 @@ class PhotoService {
       await this.setTagsForPhoto(photoId, tags);
     }
 
-    // After saving, update last_visited for any linked entities using the photo's capture date
-    await this.updateLastVisitedFromPhoto(
-      photoId,
-      cityId,
-      attractionId,
-      stateId,
-      resolvedCountryId
-    );
+    // Record the visit to the linked places, using the photo's capture date
+    await this.recordVisitFromPhoto(photoId, cityId, attractionId, stateId, resolvedCountryId);
 
     return { success: true };
   }
 
   /**
-   * Update last_visited on city, state, attraction, and country linked to a photo,
+   * Record a visit of the photo's owner to the linked city, state, attraction, and country,
    * using the photo's created_date (EXIF capture date) as the visit date.
    * Falls back to created_at (upload timestamp) when created_date is null.
    * Does nothing if the photo has neither date.
-   * Only updates last_visited when the resolved date is more recent than what is already stored.
+   * Only moves the owner's visited date forward.
    */
-  private async updateLastVisitedFromPhoto(
+  private async recordVisitFromPhoto(
     photoId: number,
     cityId?: number | null,
     attractionId?: number | null,
@@ -1421,6 +1412,7 @@ class PhotoService {
     try {
       // Fetch the photo's current state (including IDs, created_date and created_at fallback)
       const photo = await db.get<{
+        user_id: number;
         created_date: string | null;
         created_at: string | null;
         city_id: number | null;
@@ -1428,7 +1420,7 @@ class PhotoService {
         state_id: number | null;
         country_id: number | null;
       }>(
-        'SELECT created_date, created_at, city_id, attraction_id, state_id, country_id FROM photos WHERE id = $1',
+        'SELECT user_id, created_date, created_at, city_id, attraction_id, state_id, country_id FROM photos WHERE id = $1',
         [photoId]
       );
 
@@ -1446,40 +1438,23 @@ class PhotoService {
       const effectiveStateId = stateId !== undefined ? stateId : photo.state_id;
       const effectiveCountryId = countryId !== undefined ? countryId : photo.country_id;
 
-      if (effectiveCityId) {
-        await db.run(
-          `UPDATE cities SET last_visited = $1 WHERE id = $2 AND (last_visited IS NULL OR last_visited < $1)`,
-          [visitDate, effectiveCityId]
-        );
-      }
-
-      if (effectiveAttractionId) {
-        await db.run(
-          `UPDATE attractions SET last_visited = $1 WHERE id = $2 AND (last_visited IS NULL OR last_visited < $1)`,
-          [visitDate, effectiveAttractionId]
-        );
-      }
-
-      if (effectiveStateId) {
-        await db.run(
-          `UPDATE states SET last_visited = $1 WHERE id = $2 AND (last_visited IS NULL OR last_visited < $1)`,
-          [visitDate, effectiveStateId]
-        );
-      }
-
-      if (effectiveCountryId) {
-        await db.run(
-          `UPDATE countries SET last_visited = $1 WHERE id = $2 AND (last_visited IS NULL OR last_visited < $1)`,
-          [visitDate, effectiveCountryId]
-        );
+      const places: [VisitedType, number | null | undefined][] = [
+        ['city', effectiveCityId],
+        ['attraction', effectiveAttractionId],
+        ['state', effectiveStateId],
+        ['country', effectiveCountryId],
+      ];
+      for (const [type, id] of places) {
+        if (id) await visitService.recordVisit(photo.user_id, type, id, visitDate);
       }
     } catch (err) {
       // Non-fatal — log and continue
-      console.warn('[updateLastVisitedFromPhoto] Failed to update last_visited:', err);
+      console.warn('[recordVisitFromPhoto] Failed to record the visit:', err);
     }
   }
 
-  private async getAllDbPhotos(): Promise<Array<any>> {
+  /** All photos, or only those of one user. */
+  private async getAllDbPhotos(userId?: number): Promise<Array<any>> {
     await this.ensureTable();
     const rows = await db.all<any>(
       `SELECT p.id, p.url, p.user_id, p.city_id, p.attraction_id, p.caption, p.created_at, p.photo_id,
@@ -1493,8 +1468,9 @@ class PhotoService {
        LEFT JOIN attractions a ON p.attraction_id = a.id
        LEFT JOIN states s ON p.state_id = s.id
        LEFT JOIN countries co ON p.country_id = co.id
-       WHERE p.disabled_date IS NULL
-       ORDER BY p.created_at DESC`
+       WHERE p.disabled_date IS NULL AND ($1::int IS NULL OR p.user_id = $1)
+       ORDER BY p.created_at DESC`,
+      [userId ?? null]
     );
     const result = [];
     for (const row of rows) {
@@ -1539,6 +1515,8 @@ class PhotoService {
     entityId?: number;
     sortBy?: string;
     sortOrder?: string;
+    /** Limit the result to this owner */
+    userId?: number;
   }): Promise<{
     photos: any[];
     total: number;
@@ -1557,7 +1535,7 @@ class PhotoService {
     } = params;
 
     // All photos are now in the database — S3 is just storage, DB is the source of truth
-    let photos = await this.getAllDbPhotos();
+    let photos = await this.getAllDbPhotos(params.userId);
     const countriesById = new Map<number, string>();
     const stateIdsWithPhotos = new Set<number>();
     for (const photo of photos) {
@@ -1730,6 +1708,13 @@ class PhotoService {
       });
     }
     return result;
+  }
+
+  public async getPhotoOwnerId(id: number): Promise<number | undefined> {
+    const photo = await db.get<{ user_id: number }>('SELECT user_id FROM photos WHERE id = $1', [
+      id,
+    ]);
+    return photo?.user_id;
   }
 
   public async deletePhotoById(id: number): Promise<{ success: boolean }> {

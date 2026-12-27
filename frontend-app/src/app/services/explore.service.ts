@@ -74,16 +74,21 @@ export class ExploreService {
     );
   }
 
-  getStates(countryId: number): Observable<ExploreState[]> {
-    const params = new HttpParams().set('country_id', countryId.toString()).set('all', 'true');
+  /** Visited dates in these lists are those of the named user. */
+  getStates(username: string, countryId: number): Observable<ExploreState[]> {
+    const params = new HttpParams({
+      fromObject: { username, country_id: countryId, all: true },
+    });
 
     return this.http
       .get<{ states: ExploreState[] }>('/api/states', { params })
       .pipe(map((res) => res.states));
   }
 
-  getCities(countryId: number, stateId?: number): Observable<ExploreCity[]> {
-    let params = new HttpParams().set('country_id', countryId.toString()).set('all', 'true');
+  getCities(username: string, countryId: number, stateId?: number): Observable<ExploreCity[]> {
+    let params = new HttpParams({
+      fromObject: { username, country_id: countryId, all: true },
+    });
 
     if (stateId !== undefined) {
       params = params.set('state_id', stateId.toString());
@@ -94,8 +99,14 @@ export class ExploreService {
       .pipe(map((res) => res.cities));
   }
 
-  getAttractions(countryId: number, stateId?: number): Observable<ExploreAttraction[]> {
-    let params = new HttpParams().set('country_id', countryId.toString()).set('all', 'true');
+  getAttractions(
+    username: string,
+    countryId: number,
+    stateId?: number
+  ): Observable<ExploreAttraction[]> {
+    let params = new HttpParams({
+      fromObject: { username, country_id: countryId, all: true },
+    });
     if (stateId !== undefined) {
       params = params.set('state_id', stateId.toString());
     }
@@ -117,12 +128,14 @@ export class ExploreService {
       );
   }
 
-  getCityById(cityId: number): Observable<ExploreCity> {
-    return this.http.get<ExploreCity>(`/api/cities/${cityId}`);
+  getCityById(username: string, cityId: number): Observable<ExploreCity> {
+    return this.http.get<ExploreCity>(`/api/cities/${cityId}`, { params: { username } });
   }
 
-  getAttractionById(attractionId: number): Observable<ExploreAttraction> {
-    return this.http.get<ExploreAttraction>(`/api/attractions/${attractionId}`);
+  getAttractionById(username: string, attractionId: number): Observable<ExploreAttraction> {
+    return this.http.get<ExploreAttraction>(`/api/attractions/${attractionId}`, {
+      params: { username },
+    });
   }
 
   getWikipediaContent(wikiTerm: string): Observable<WikipediaContent | null> {
@@ -187,10 +200,10 @@ export class ExploreDetailService {
   private photoEntityType: 'cities' | 'attractions' | null = null;
   private photoEntityId: number | null = null;
 
-  loadCityDetail$(city: ExploreCity): Observable<void> {
+  loadCityDetail$(city: ExploreCity, username: string): Observable<void> {
     this.reset();
     this.entityType.set('city');
-    return this.exploreService.getCityById(city.id).pipe(
+    return this.exploreService.getCityById(username, city.id).pipe(
       catchError(() => [city]),
       tap((fullCity) => {
         this.city.set(fullCity);
@@ -201,10 +214,10 @@ export class ExploreDetailService {
     );
   }
 
-  loadAttractionDetail$(attraction: ExploreAttraction): Observable<void> {
+  loadAttractionDetail$(attraction: ExploreAttraction, username: string): Observable<void> {
     this.reset();
     this.entityType.set('attraction');
-    return this.exploreService.getAttractionById(attraction.id).pipe(
+    return this.exploreService.getAttractionById(username, attraction.id).pipe(
       catchError(() => [attraction]),
       tap((full) => {
         this.attraction.set(full);

@@ -32,9 +32,11 @@ import {
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { CitiesService } from '../../services/cities.service';
+import { AuthService } from '@shared/services';
 import { CountriesService } from '../../services/countries.service';
 import { StatesService } from '../../services/states.service';
 import { City, Country, State } from '../../interfaces';
+import { VisitsService } from '../../services/visits.service';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
 
 @Component({
@@ -73,6 +75,9 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly visitsService = inject(VisitsService);
+  /** Users share these entries, so others can only change their own visited dates. */
+  readonly isAdmin = inject(AuthService).hasRole('admin');
   private searchTimeout: ReturnType<typeof setTimeout> | null = null;
 
   displayedColumns: string[] = [
@@ -358,6 +363,20 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
       this.paginator.firstPage();
     }
     this.loadCities();
+  }
+
+  editVisit(city: City): void {
+    this.visitsService
+      .editDate('city', city)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() =>
+        this.loadCities(
+          this.currentPage,
+          this.currentLimit,
+          this.currentSortBy,
+          this.currentSortOrder
+        )
+      );
   }
 
   deleteCity(city: City): void {

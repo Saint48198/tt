@@ -24,10 +24,11 @@
     @for (photo of photos(); track photo.id) {
       <div
         class="photo-card"
+        [class.read-only]="!canEdit(photo)"
         (click)="openEditModal(photo)"
         (keydown.enter)="openEditModal(photo)"
-        tabindex="0"
-        role="button"
+        [attr.tabindex]="canEdit(photo) ? 0 : null"
+        [attr.role]="canEdit(photo) ? 'button' : null"
       >
         <lib-image-loader
           [src]="photo.url"
@@ -35,14 +36,16 @@
           [lazy]="true"
           borderRadius="12px"
         ></lib-image-loader>
-        <button
-          class="delete-btn"
-          (click)="requestDelete($event, photo)"
-          aria-label="Delete photo"
-          type="button"
-        >
-          <mat-icon>close</mat-icon>
-        </button>
+        @if (canEdit(photo)) {
+          <button
+            class="delete-btn"
+            (click)="requestDelete($event, photo)"
+            aria-label="Delete photo"
+            type="button"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        }
         @if (photo.caption) {
           <div class="photo-caption">{{ photo.caption }}</div>
         }

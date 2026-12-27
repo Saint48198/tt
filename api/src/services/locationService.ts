@@ -1,6 +1,8 @@
 import { db } from '../db';
+import { visitService, VisitedType } from './visitService';
 
 interface UpdateLocationParams {
+  userId: number;
   city?: string;
   state?: string;
   country?: string;
@@ -21,50 +23,33 @@ class LocationService {
   }
 
   /**
-   * Update last_visited timestamp for cities, states, and countries
+   * Record that the user is in a city, state and country now
    */
   public async updateLocationVisited(params: UpdateLocationParams): Promise<{
     success: boolean;
     updated: boolean;
   }> {
-    const { city, state, country } = params;
+    const { userId, city, state, country } = params;
 
     if (!country) {
       throw new Error('Country is required for location update.');
     }
 
+    const now = new Date();
     let updated = false;
+    const visit = async (type: VisitedType, table: string, name: string) => {
+      const places = await db.all<{ id: number }>(`SELECT id FROM ${table} WHERE name = $1`, [
+        name,
+      ]);
+      for (const { id } of places) await visitService.recordVisit(userId, type, id, now);
+      if (places.length > 0) updated = true;
+    };
 
-    // Update city if provided
-    if (city) {
-      const result = await db.run(`UPDATE cities SET last_visited = NOW() WHERE name = $1`, [city]);
-
-      if (result.rowCount > 0) {
-        updated = true;
-      }
-    }
-
-    // Update state if provided and country is US or Canada
+    if (city) await visit('city', 'cities', city);
     if (state && (country === 'United States' || country === 'Canada')) {
-      const result = await db.run(`UPDATE states SET last_visited = NOW() WHERE name = $1`, [
-        state,
-      ]);
-
-      if (result.rowCount > 0) {
-        updated = true;
-      }
+      await visit('state', 'states', state);
     }
-
-    // Update country if provided
-    if (country) {
-      const result = await db.run(`UPDATE countries SET last_visited = NOW() WHERE name = $1`, [
-        country,
-      ]);
-
-      if (result.rowCount > 0) {
-        updated = true;
-      }
-    }
+    await visit('country', 'countries', country);
 
     return {
       success: true,

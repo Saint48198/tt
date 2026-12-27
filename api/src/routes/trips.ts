@@ -1,4 +1,5 @@
-import { requireAdmin } from '../utils/authUtil';
+import { requireUser } from '../utils/authUtil';
+import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
 import { tripService } from '../services/tripService';
 
@@ -6,10 +7,11 @@ const router = Router();
 
 /**
  * GET /api/trips
+ * The trips of ?username=, or else of the signed-in user
  */
-router.get('/api/trips', async (_req: Request, res: Response) => {
+router.get('/api/trips', async (req: Request, res: Response) => {
   try {
-    const trips = await tripService.getTrips();
+    const trips = await tripService.getTrips(await travelerId(req));
     return res.status(200).json(trips);
   } catch (error) {
     console.error(error);
@@ -20,7 +22,7 @@ router.get('/api/trips', async (_req: Request, res: Response) => {
 /**
  * POST /api/trips
  */
-router.post('/api/trips', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/trips', requireUser, async (req: Request, res: Response) => {
   try {
     const { name, notes, plan } = req.body ?? {};
 
@@ -28,7 +30,7 @@ router.post('/api/trips', requireAdmin, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Trip name is required' });
     }
 
-    const result = await tripService.createTrip({ name, notes, plan });
+    const result = await tripService.createTrip({ name, notes, plan }, res.locals.actor.id);
 
     return res.status(201).json({ id: result.id });
   } catch (error) {
@@ -46,9 +48,9 @@ router.all('/api/trips', (req: Request, res: Response) => {
  * GET /api/trips/countries-visited
  * Returns countries visited in the last 5 years with name, dates, and lat/lng
  */
-router.get('/api/trips/countries-visited', async (_req: Request, res: Response) => {
+router.get('/api/trips/countries-visited', async (req: Request, res: Response) => {
   try {
-    const countries = await tripService.getCountriesVisitedLastFiveYears();
+    const countries = await tripService.getCountriesVisitedLastFiveYears(await travelerId(req));
     return res.status(200).json(countries);
   } catch (error) {
     console.error(error);
@@ -63,7 +65,7 @@ router.get('/api/trips/:id', async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
-    const trip = await tripService.getTripById(id);
+    const trip = await tripService.getTripById(id, await travelerId(req));
 
     if (!trip) {
       return res.status(404).json({ error: 'Trip not found' });
@@ -79,13 +81,14 @@ router.get('/api/trips/:id', async (req: Request, res: Response) => {
 /**
  * PUT /api/trips/:id
  */
-router.put('/api/trips/:id', requireAdmin, async (req: Request, res: Response) => {
+router.put('/api/trips/:id', requireUser, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
     const { name, notes, plan } = req.body ?? {};
 
-    const result = await tripService.updateTrip(id, { name, notes, plan });
+    const result = await tripService.updateTrip(id, { name, notes, plan }, res.locals.actor.id);
+    if (!result.success) return res.status(404).json({ error: 'Trip not found' });
 
     return res.status(200).json({ changes: result.changes });
   } catch (error) {
@@ -97,11 +100,12 @@ router.put('/api/trips/:id', requireAdmin, async (req: Request, res: Response) =
 /**
  * DELETE /api/trips/:id
  */
-router.delete('/api/trips/:id', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/api/trips/:id', requireUser, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
-    const result = await tripService.deleteTrip(id);
+    const result = await tripService.deleteTrip(id, res.locals.actor.id);
+    if (!result.success) return res.status(404).json({ error: 'Trip not found' });
     return res.status(200).json({ changes: result.changes });
   } catch (error) {
     console.error(error);

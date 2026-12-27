@@ -1,11 +1,44 @@
-import { authenticateRequest, requireAdmin } from '../utils/authUtil';
-import { Router, Request, Response } from 'express';
+import { authenticateRequest, isAdmin, requireAdmin, requireUser } from '../utils/authUtil';
+import { Router, Request, RequestHandler, Response } from 'express';
 import { DuplicatePhotoError, photoService } from '../services/photoService';
 import { db } from '../db';
 import { slugMatches, slugOf } from '../utils/slug';
+import { isOwnUpload, isStoredPhotoUrl } from '../utils/photoStorage';
 import formidable from 'formidable';
 
 const router = Router();
+
+/** Lets a user change only their own photos. Admins can change every photo. */
+function requirePhotoOwner(photoId: (req: Request) => unknown): RequestHandler[] {
+  return [
+    requireUser,
+    async (req, res, next) => {
+      if (isAdmin(res.locals.actor)) return next();
+      const id = Number(photoId(req));
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid photo id' });
+      }
+      try {
+        const ownerId = await photoService.getPhotoOwnerId(id);
+        if (ownerId === undefined) return res.status(404).json({ error: 'Photo not found.' });
+        if (ownerId !== res.locals.actor.id) return res.status(403).json({ error: 'Forbidden' });
+        return next();
+      } catch (error) {
+        console.error('Failed to check the photo owner:', error);
+        return res.status(500).json({ error: 'Failed to check the photo owner' });
+      }
+    },
+  ];
+}
+
+/**
+ * A photo row controls its S3 file, so a user may only save files from their own folder.
+ * Otherwise they could add someone else's file and then delete it.
+ */
+function maySave(res: Response, photo: { photo_id?: unknown; url?: unknown }): boolean {
+  const { actor } = res.locals;
+  return isAdmin(actor) || isOwnUpload(actor.username, photo?.photo_id, photo?.url);
+}
 
 // GET /api/photos
 router.get('/api/photos', requireAdmin, async (req: Request, res: Response) => {
@@ -101,7 +134,7 @@ router.get('/api/photos/map', async (req: Request, res: Response) => {
 });
 
 // GET /api/photos/all
-router.get('/api/photos/all', requireAdmin, async (req: Request, res: Response) => {
+router.get('/api/photos/all', requireUser, async (req: Request, res: Response) => {
   try {
     const page = req.query.page ? Number(req.query.page) : 1;
     const limit = req.query.limit ? Number(req.query.limit) : 25;
@@ -121,6 +154,7 @@ router.get('/api/photos/all', requireAdmin, async (req: Request, res: Response) 
       entityId,
       sortBy,
       sortOrder,
+      userId: isAdmin(res.locals.actor) ? undefined : res.locals.actor.id,
     });
     return res.status(200).json(result);
   } catch (error) {
@@ -159,7 +193,7 @@ router.get('/api/photos/:entityType/:entityId', async (req: Request, res: Respon
 // ...existing code...
 
 // POST /api/photos/suggest-titles
-router.post('/api/photos/suggest-titles', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/photos/suggest-titles', requireUser, async (req: Request, res: Response) => {
   try {
     const { imageBase64, imageUrl, mimeType, hints } = req.body || {};
 
@@ -167,6 +201,9 @@ router.post('/api/photos/suggest-titles', requireAdmin, async (req: Request, res
 
     // If a URL is provided instead of base64, fetch the image server-side
     if (!base64 && imageUrl) {
+      if (!isStoredPhotoUrl(imageUrl)) {
+        return res.status(400).json({ error: 'The image must be one of the stored photos' });
+      }
       const imgResp = await fetch(imageUrl);
       if (!imgResp.ok) {
         return res.status(400).json({ error: 'Failed to fetch image from URL' });
@@ -236,12 +273,18 @@ router.post(
 );
 
 // POST /api/photos/bulk/add
-router.post('/api/photos/bulk/add', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/photos/bulk/add', requireUser, async (req: Request, res: Response) => {
   try {
     const { entityType, entityId, photos } = req.body;
 
     if (!entityType || !entityId || !photos) {
       return res.status(400).json({ error: 'Missing required fields' });
+    }
+    if (!Array.isArray(photos)) {
+      return res.status(400).json({ error: 'Invalid photos' });
+    }
+    if (!photos.every((photo) => maySave(res, photo))) {
+      return res.status(403).json({ error: 'You can only add photos that you uploaded.' });
     }
 
     const result = await photoService.bulkAddPhotos({
@@ -350,7 +393,7 @@ router.get('/api/photos/search', requireAdmin, async (req: Request, res: Respons
 });
 
 // POST /api/photos/upload
-router.post('/api/photos/upload', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/photos/upload', requireUser, async (req: Request, res: Response) => {
   const reqId = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   console.log(`[${reqId}] ▶ POST /api/photos/upload received`);
   try {
@@ -459,6 +502,7 @@ router.post('/api/photos/upload', requireAdmin, async (req: Request, res: Respon
     );
 
     const result = await photoService.uploadPhotos({
+      username: res.locals.actor.username,
       files: uploadedFiles.map((f) => ({
         filepath: f.filepath,
         newFilename: f.newFilename,
@@ -485,7 +529,7 @@ router.post('/api/photos/upload', requireAdmin, async (req: Request, res: Respon
 });
 
 // POST /api/photos/add — add a Cloudinary photo to the database
-router.post('/api/photos/add', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/photos/add', requireUser, async (req: Request, res: Response) => {
   const {
     photo_id,
     url,
@@ -504,6 +548,9 @@ router.post('/api/photos/add', requireAdmin, async (req: Request, res: Response)
 
   if (!photo_id || !url) {
     return res.status(400).json({ error: 'Missing required fields: photo_id and url.' });
+  }
+  if (!maySave(res, { photo_id, url })) {
+    return res.status(403).json({ error: 'You can only add photos that you uploaded.' });
   }
 
   try {
@@ -534,8 +581,10 @@ router.post('/api/photos/add', requireAdmin, async (req: Request, res: Response)
   }
 });
 
+const ownPhotoById = requirePhotoOwner((req) => req.params.id);
+
 // PATCH /api/photos/:id
-router.patch('/api/photos/:id', requireAdmin, async (req: Request, res: Response) => {
+router.patch('/api/photos/:id', ownPhotoById, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   if (!id || Number.isNaN(Number(id))) {
@@ -573,7 +622,7 @@ router.patch('/api/photos/:id', requireAdmin, async (req: Request, res: Response
 // DELETE /api/photos/remove/:entityType/:entityId
 router.delete(
   '/api/photos/remove/:entityType/:entityId',
-  requireAdmin,
+  requirePhotoOwner((req) => req.body?.photoId),
   async (req: Request, res: Response) => {
     const { entityType, entityId } = req.params;
 
@@ -613,7 +662,7 @@ router.delete(
 );
 
 // DELETE /api/photos/:id — delete a photo by DB id (removes from S3 and database)
-router.delete('/api/photos/:id', requireAdmin, async (req: Request, res: Response) => {
+router.delete('/api/photos/:id', ownPhotoById, async (req: Request, res: Response) => {
   const { id } = req.params;
 
   if (!id || Number.isNaN(Number(id))) {

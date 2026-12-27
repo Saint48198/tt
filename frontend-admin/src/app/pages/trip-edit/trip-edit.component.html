@@ -597,7 +597,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCountryFor() !== 'fromCountryId') {
+          @if (isAdmin && addingNewCountryFor() !== 'fromCountryId') {
             <button mat-button class="add-new-link" (click)="startAddCountry('fromCountryId')">
               <mat-icon>add</mat-icon> Add new country
             </button>
@@ -667,7 +667,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCountryFor() !== 'toCountryId') {
+          @if (isAdmin && addingNewCountryFor() !== 'toCountryId') {
             <button mat-button class="add-new-link" (click)="startAddCountry('toCountryId')">
               <mat-icon>add</mat-icon> Add new country
             </button>
@@ -715,7 +715,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCountryFor() !== 'countryId') {
+          @if (isAdmin && addingNewCountryFor() !== 'countryId') {
             <button mat-button class="add-new-link" (click)="startAddCountry('countryId')">
               <mat-icon>add</mat-icon> Add new country
             </button>
@@ -801,7 +801,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCountryFor() !== 'countryId') {
+          @if (isAdmin && addingNewCountryFor() !== 'countryId') {
             <button mat-button class="add-new-link" (click)="startAddCountry('countryId')">
               <mat-icon>add</mat-icon> Add new country
             </button>
@@ -938,7 +938,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCountryFor() !== 'countryIdFrom') {
+          @if (isAdmin && addingNewCountryFor() !== 'countryIdFrom') {
             <button mat-button class="add-new-link" (click)="startAddCountry('countryIdFrom')">
               <mat-icon>add</mat-icon> Add new country
             </button>
@@ -1005,7 +1005,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCountryFor() !== 'countryIdTo') {
+          @if (isAdmin && addingNewCountryFor() !== 'countryIdTo') {
             <button mat-button class="add-new-link" (click)="startAddCountry('countryIdTo')">
               <mat-icon>add</mat-icon> Add new country
             </button>
@@ -1075,7 +1075,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCountryFor() !== 'countryIdFrom') {
+          @if (isAdmin && addingNewCountryFor() !== 'countryIdFrom') {
             <button mat-button class="add-new-link" (click)="startAddCountry('countryIdFrom')">
               <mat-icon>add</mat-icon> Add new country
             </button>
@@ -1142,7 +1142,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCountryFor() !== 'countryIdTo') {
+          @if (isAdmin && addingNewCountryFor() !== 'countryIdTo') {
             <button mat-button class="add-new-link" (click)="startAddCountry('countryIdTo')">
               <mat-icon>add</mat-icon> Add new country
             </button>

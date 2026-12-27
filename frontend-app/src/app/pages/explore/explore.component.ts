@@ -588,7 +588,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
           if (segments.length >= 2 && segments[1].toLowerCase() === 'attractions') {
             // A direct link skips the country page, so resolve its navigation options here.
-            return this.exploreService.getStates(country.id).pipe(
+            return this.exploreService.getStates(this.username(), country.id).pipe(
               tap((states) => this.states.set(states)),
               switchMap(() => this.loadAttractionsForUrl$(country, segments[2]))
             );
@@ -617,7 +617,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   private loadCountryDrillDown$(country: ExploreCountry): Observable<void> {
     this.countryMapOverlays = [];
     // Always check for states in the DB; fall through to cities if none exist
-    return this.exploreService.getStates(country.id).pipe(
+    return this.exploreService.getStates(this.username(), country.id).pipe(
       switchMap((states) => {
         if (states.length > 0) {
           this.states.set(states);
@@ -721,7 +721,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   ): Observable<void> {
     this.countryMapOverlays = [];
 
-    return this.exploreService.getStates(country.id).pipe(
+    return this.exploreService.getStates(this.username(), country.id).pipe(
       tap((states) => {
         this.states.set(states);
         this.loadStateOverlays(country, states);
@@ -738,7 +738,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
           if (showAttractions) {
             return this.loadAttractionsForUrl$(country, entityName);
           }
-          return this.exploreService.getCities(state.country_id, state.id).pipe(
+          return this.exploreService.getCities(this.username(), state.country_id, state.id).pipe(
             switchMap((cities) => {
               this.cities.set(cities);
               if (entityName) {
@@ -763,7 +763,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   }
 
   private loadCitiesAndFindCity$(countryId: number, cityName: string): Observable<void> {
-    return this.exploreService.getCities(countryId).pipe(
+    return this.exploreService.getCities(this.username(), countryId).pipe(
       switchMap((cities) => {
         this.cities.set(cities);
         const city = cities.find((c) => this.matchesSlug(c.name, cityName));
@@ -778,31 +778,33 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
   private loadCityDetail$(city: ExploreCity): Observable<void> {
     this.level.set('city');
-    return this.detailService.loadCityDetail$(city);
+    return this.detailService.loadCityDetail$(city, this.username());
   }
 
   private loadAttractionsForUrl$(
     country: ExploreCountry,
     attractionName?: string
   ): Observable<void> {
-    return this.exploreService.getAttractions(country.id, this.selectedState()?.id).pipe(
-      switchMap((attractions) => {
-        this.attractions.set(attractions);
-        if (attractionName) {
-          const attraction = attractions.find((a) => this.matchesSlug(a.name, attractionName));
-          if (attraction) {
-            return this.loadAttractionDetail$(attraction);
+    return this.exploreService
+      .getAttractions(this.username(), country.id, this.selectedState()?.id)
+      .pipe(
+        switchMap((attractions) => {
+          this.attractions.set(attractions);
+          if (attractionName) {
+            const attraction = attractions.find((a) => this.matchesSlug(a.name, attractionName));
+            if (attraction) {
+              return this.loadAttractionDetail$(attraction);
+            }
           }
-        }
-        this.level.set('attractions');
-        return EMPTY;
-      })
-    );
+          this.level.set('attractions');
+          return EMPTY;
+        })
+      );
   }
 
   private loadAttractionDetail$(attraction: ExploreAttraction): Observable<void> {
     this.level.set('attraction');
-    return this.detailService.loadAttractionDetail$(attraction);
+    return this.detailService.loadAttractionDetail$(attraction, this.username());
   }
 
   // --- Navigation (updates URL without re-routing) ---
@@ -869,7 +871,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
     this.filterOverlaysToState(state);
 
     this.exploreService
-      .getCities(state.country_id, state.id)
+      .getCities(this.username(), state.country_id, state.id)
       .pipe(
         tap((cities) => {
           this.cities.set(cities);
@@ -1048,7 +1050,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   // --- Data Loading ---
 
   private loadCitiesForCountry$(countryId: number): Observable<void> {
-    return this.exploreService.getCities(countryId).pipe(
+    return this.exploreService.getCities(this.username(), countryId).pipe(
       tap((cities) => {
         this.cities.set(cities);
         this.level.set('cities');
@@ -1062,6 +1064,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
     return new Date(dateStr).toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
+      timeZone: 'UTC',
     });
   }
 

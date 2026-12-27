@@ -32,7 +32,11 @@ const move = () =>
 beforeEach(() => {
   jest.resetAllMocks();
   send.mockImplementation(async () => ({}));
-  (db.get as jest.Mock).mockResolvedValueOnce({ photo_id: oldKey, name: 'New Zealand' });
+  (db.get as jest.Mock).mockResolvedValueOnce({
+    photo_id: oldKey,
+    name: 'New Zealand',
+    username: 'ScottD',
+  });
   (db.run as jest.Mock).mockResolvedValue({ rowCount: 1 });
   (db.pool.connect as jest.Mock).mockResolvedValue({ query, release });
 });
@@ -40,7 +44,7 @@ beforeEach(() => {
 it('saves the new S3 key and URL together before deleting the original', async () => {
   await move();
   const key = send.mock.calls[0][0].input.Key;
-  expect(key).toMatch(/^uploads\/new-zealand\/.+\.jpg$/);
+  expect(key).toMatch(/^ScottD\/uploads\/new-zealand\/.+\.jpg$/);
   expect(db.run).toHaveBeenCalledWith(
     expect.stringContaining('photo_id = $3, url = $4 WHERE id = $5 AND photo_id = $6'),
     ['caption', 4, key, base + key, 7, oldKey]
@@ -53,7 +57,12 @@ it('saves the new S3 key and URL together before deleting the original', async (
 
 it('leaves the S3 file alone when the country stays the same', async () => {
   (db.get as jest.Mock).mockReset();
-  (db.get as jest.Mock).mockResolvedValueOnce({ photo_id: oldKey, country_id: 4, name: 'Italy' });
+  (db.get as jest.Mock).mockResolvedValueOnce({
+    photo_id: oldKey,
+    country_id: 4,
+    name: 'Italy',
+    username: 'ScottD',
+  });
   await move();
   expect(send).not.toHaveBeenCalled();
   expect(db.run).toHaveBeenCalledWith(expect.not.stringContaining('photo_id ='), ['caption', 4, 7]);
@@ -63,10 +72,15 @@ it('derives an empty country from the assigned city and moves the file there', a
   (db.get as jest.Mock).mockReset();
   (db.get as jest.Mock)
     .mockResolvedValueOnce({ country_id: 4, state_id: null })
-    .mockResolvedValueOnce({ photo_id: oldKey, country_id: null, name: 'New Zealand' });
+    .mockResolvedValueOnce({
+      photo_id: oldKey,
+      country_id: null,
+      name: 'New Zealand',
+      username: 'ScottD',
+    });
   await photoService.updatePhoto(7, null, undefined, 12, null, undefined, undefined, null, null);
   expect((db.run as jest.Mock).mock.calls[0][1]).toEqual(expect.arrayContaining([12, 4]));
-  expect(send.mock.calls[0][0].input.Key).toMatch(/^uploads\/new-zealand\//);
+  expect(send.mock.calls[0][0].input.Key).toMatch(/^ScottD\/uploads\/new-zealand\//);
 });
 
 it('keeps the original on a failed copy', async () => {
@@ -170,7 +184,7 @@ describe('uploading and saving', () => {
   it('uploads different photos that share a filename', async () => {
     const files = [await file('IMG_1.jpg', 'red'), await file('IMG_1.jpg', 'blue')];
     library.push({ content_hash: 'f'.repeat(64), filename: 'IMG_1.jpg', created: null });
-    const result = await photoService.uploadPhotos({ files });
+    const result = await photoService.uploadPhotos({ username: 'ScottD', files });
     expect(result.images.map(({ index }) => index)).toEqual([0, 1]);
     expect(result.duplicates).toEqual([]);
   });
@@ -182,13 +196,17 @@ describe('uploading and saving', () => {
     fs.copyFileSync(fresh.filepath, copy.filepath);
     library.push({ content_hash: sha256(stored.filepath), filename: 'other.jpg', created: null });
 
-    const result = await photoService.uploadPhotos({ files: [stored, fresh, copy] });
+    const result = await photoService.uploadPhotos({
+      username: 'ScottD',
+      files: [stored, fresh, copy],
+    });
     expect(result.images.map(({ index }) => index)).toEqual([1]);
     expect(result.duplicates).toEqual([
       { index: 0, filename: 'stored.jpg' },
       { index: 2, filename: 'copy.jpg' },
     ]);
     expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].input.Key).toMatch(/^ScottD\/uploads\/uncategorized\/.+\.jpg$/);
   });
 
   it('matches photos saved without a hash on filename and capture date', async () => {
@@ -196,6 +214,7 @@ describe('uploading and saving', () => {
     library.push({ content_hash: null, filename: 'IMG_1.jpg', created: created_date });
     const files = [await file('IMG_1.jpg', 'red'), await file('IMG_1.jpg', 'blue')];
     const result = await photoService.uploadPhotos({
+      username: 'ScottD',
       files,
       clientExifData: [{ created_date }, { created_date: '2021-01-02T03:04:05.000Z' }],
     });
@@ -206,7 +225,7 @@ describe('uploading and saving', () => {
   it('reports a failed file and still uploads the others', async () => {
     const files = [await file('a.jpg', 'red'), await file('b.jpg', 'blue')];
     send.mockRejectedValueOnce(new Error('S3 offline'));
-    const result = await photoService.uploadPhotos({ files });
+    const result = await photoService.uploadPhotos({ username: 'ScottD', files });
     expect(result.success).toBe(false);
     expect(result.failed).toEqual([{ index: 0, filename: 'a.jpg', error: 'S3 offline' }]);
     expect(result.images.map(({ index }) => index)).toEqual([1]);
@@ -216,12 +235,12 @@ describe('uploading and saving', () => {
   it('fails when no file could be uploaded', async () => {
     send.mockRejectedValue(new Error('S3 offline'));
     await expect(
-      photoService.uploadPhotos({ files: [await file('a.jpg', 'red')] })
+      photoService.uploadPhotos({ username: 'ScottD', files: [await file('a.jpg', 'red')] })
     ).rejects.toThrow('S3 offline');
   });
 
   it('turns the image upright before the orientation is dropped', async () => {
-    await photoService.uploadPhotos({ files: [await file('a.jpg', 'red', 6)] });
+    await photoService.uploadPhotos({ username: 'ScottD', files: [await file('a.jpg', 'red', 6)] });
     const meta = await sharp(send.mock.calls[0][0].input.Body).metadata();
     expect([meta.width, meta.height]).toEqual([20, 40]);
   });
@@ -229,11 +248,11 @@ describe('uploading and saving', () => {
   it('stores a HEIC photo as a JPEG with its date and location', async () => {
     const heic = await file('IMG_1.HEIC', 'red');
     fs.copyFileSync(path.join(__dirname, '../utils/__fixtures__/rotated-gps.heic'), heic.filepath);
-    const { images } = await photoService.uploadPhotos({ files: [heic] });
+    const { images } = await photoService.uploadPhotos({ username: 'ScottD', files: [heic] });
     const { Body, ContentType, Key } = send.mock.calls[0][0].input;
     expect((await sharp(Body).metadata()).format).toBe('jpeg');
     expect(ContentType).toBe('image/jpeg');
-    expect(Key).toMatch(/^uploads\/uncategorized\/[0-9a-f-]{36}\.jpg$/);
+    expect(Key).toMatch(/^ScottD\/uploads\/uncategorized\/[0-9a-f-]{36}\.jpg$/);
     expect(images[0].created_date).toBe('2024-07-04T18:30:15.000Z');
     expect(images[0].exif?.latitude).toBeCloseTo(-33.8568, 4);
     expect(images[0].exif?.longitude).toBeCloseTo(151.2153, 4);
@@ -242,7 +261,7 @@ describe('uploading and saving', () => {
   it('never stores a file that is not an image, and still uploads the others', async () => {
     const files = [await file('notes.jpg', 'red'), await file('b.jpg', 'blue')];
     fs.writeFileSync(files[0].filepath, 'not an image');
-    const result = await photoService.uploadPhotos({ files });
+    const result = await photoService.uploadPhotos({ username: 'ScottD', files });
     expect(result.success).toBe(false);
     expect(result.failed).toEqual([
       { index: 0, filename: 'notes.jpg', error: expect.stringContaining('could not be read') },

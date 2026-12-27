@@ -1,4 +1,5 @@
-import { requireAdmin } from '../utils/authUtil';
+import { requireAdmin, requireUser } from '../utils/authUtil';
+import { isStoredPhotoUrl } from '../utils/photoStorage';
 import { Router, Request, Response } from 'express';
 import axios from 'axios';
 import { tagService } from '../services/tagService';
@@ -151,7 +152,7 @@ router.post('/api/tags/sync', requireAdmin, async (_req: Request, res: Response)
 });
 
 // POST /api/tags/suggest
-router.post('/api/tags/suggest', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/tags/suggest', requireUser, async (req: Request, res: Response) => {
   try {
     const { imageBase64, imageUrl } = req.body || {};
 
@@ -159,6 +160,9 @@ router.post('/api/tags/suggest', requireAdmin, async (req: Request, res: Respons
 
     // If a URL is provided instead of base64, fetch the image server-side
     if (!base64 && imageUrl) {
+      if (!isStoredPhotoUrl(imageUrl)) {
+        return res.status(400).json({ error: 'The image must be one of the stored photos' });
+      }
       try {
         const imgResponse = await axios.get(imageUrl, {
           responseType: 'arraybuffer',

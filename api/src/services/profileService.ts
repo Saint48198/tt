@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { joinVisits } from './visitService';
 
 interface PublicCountry {
   country: string;
@@ -46,11 +47,12 @@ class ProfileService {
          c.name AS country,
          c.lat,
          c.lng,
-         c.last_visited AS "lastVisited"
+         v.last_visited AS "lastVisited"
        FROM photos p
        LEFT JOIN cities ci ON p.city_id = ci.id
        LEFT JOIN attractions a ON p.attraction_id = a.id
        JOIN countries c ON c.id = COALESCE(ci.country_id, a.country_id)
+       ${joinVisits('country', 'c.id', 1)}
        WHERE p.user_id = $1
          AND p.disabled_date IS NULL
          AND c.disabled_date IS NULL

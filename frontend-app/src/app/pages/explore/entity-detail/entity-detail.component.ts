@@ -71,6 +71,7 @@ export class EntityDetailComponent {
     return new Date(dateStr).toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'short',
+      timeZone: 'UTC',
     });
   }
 

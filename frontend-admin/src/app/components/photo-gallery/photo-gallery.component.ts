@@ -25,6 +25,7 @@ import {
   BulkUploadDialogResult,
 } from '../bulk-upload-dialog/bulk-upload-dialog.component';
 import { ImageLoaderComponent } from '@shared/components';
+import { AuthService } from '@shared/services';
 
 @Component({
   standalone: true,
@@ -53,6 +54,7 @@ export class PhotoGalleryComponent implements OnChanges {
   private readonly photosService = inject(PhotosService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
+  private readonly authService = inject(AuthService);
 
   photos = signal<EntityPhoto[]>([]);
   loading = signal(false);
@@ -93,8 +95,17 @@ export class PhotoGalleryComponent implements OnChanges {
     });
   }
 
+  /** The gallery shows the photos of every user, but only admins can change all of them. */
+  canEdit(photo: EntityPhoto): boolean {
+    return (
+      this.authService.hasRole('admin') ||
+      String(photo.user_id) === String(this.authService.currentUser?.id)
+    );
+  }
+
   // --- Edit modal ---
   openEditModal(photo: EntityPhoto): void {
+    if (!this.canEdit(photo)) return;
     this.editingPhoto.set(photo);
     this.editCaption = photo.caption || '';
     this.editTags.set([...(photo.tags || [])]);

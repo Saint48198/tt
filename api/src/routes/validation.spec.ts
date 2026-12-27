@@ -14,6 +14,10 @@ jest.mock('../db', () => ({
 }));
 jest.mock('../utils/authUtil', () => ({
   requireAdmin: ((_req, _res, next) => next()) as RequestHandler,
+  requireUser: ((_req, res, next) => {
+    res.locals.actor = { id: 1 };
+    next();
+  }) as RequestHandler,
 }));
 
 let server: Server;

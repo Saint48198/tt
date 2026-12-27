@@ -1,4 +1,5 @@
 import { requireAdmin } from '../utils/authUtil';
+import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
 import { countryService } from '../services/countryService';
 import { db } from '../db';
@@ -27,6 +28,7 @@ router.get('/api/countries', async (req: Request, res: Response) => {
       sortBy: sortByStr,
       sortOrder: sortOrderStr,
       includeDisabled: includeDisabled === 'true',
+      userId: await travelerId(req),
     });
 
     return res.status(200).json(result);
@@ -68,19 +70,22 @@ router.post('/api/countries', requireAdmin, async (req: Request, res: Response) 
   }
 
   try {
-    const result = await countryService.createCountry({
-      name,
-      abbreviation,
-      lat,
-      lng,
-      slug,
-      region,
-      sub_region,
-      world_region_id,
-      world_sub_region_id,
-      last_visited,
-      geo_map_id,
-    });
+    const result = await countryService.createCountry(
+      {
+        name,
+        abbreviation,
+        lat,
+        lng,
+        slug,
+        region,
+        sub_region,
+        world_region_id,
+        world_sub_region_id,
+        last_visited,
+        geo_map_id,
+      },
+      res.locals.actor.id
+    );
 
     return res.status(201).json({ id: result.id });
   } catch (error) {
@@ -137,7 +142,7 @@ router.get('/api/countries/:id', async (req: Request, res: Response) => {
   const { id } = req.params;
 
   try {
-    const country = await countryService.getCountryById(id);
+    const country = await countryService.getCountryById(id, await travelerId(req));
 
     if (!country) {
       return res.status(404).json({ message: 'Country not found' });
@@ -182,19 +187,23 @@ router.put('/api/countries/:id', requireAdmin, async (req: Request, res: Respons
   }
 
   try {
-    const result = await countryService.updateCountry(id, {
-      name,
-      abbreviation,
-      lat,
-      lng,
-      slug,
-      region,
-      sub_region,
-      world_region_id,
-      world_sub_region_id,
-      last_visited,
-      geo_map_id,
-    });
+    const result = await countryService.updateCountry(
+      id,
+      {
+        name,
+        abbreviation,
+        lat,
+        lng,
+        slug,
+        region,
+        sub_region,
+        world_region_id,
+        world_sub_region_id,
+        last_visited,
+        geo_map_id,
+      },
+      res.locals.actor.id
+    );
 
     return res.status(200).json({ changes: result.changes });
   } catch (error) {

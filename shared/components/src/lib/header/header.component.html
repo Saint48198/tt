@@ -72,11 +72,22 @@
               <div class="menu-divider"></div>
 
               <div class="menu-items">
-                <a [routerLink]="mainAppUrl ? ['/users', user.id] : ['/profile']" class="menu-item">
-                  <span class="item-icon"><i class="fa-solid fa-user"></i></span>
-                  <span>Profile</span>
-                </a>
-                @if (adminUrl && user.roles.includes('admin')) {
+                @if (mainAppUrl && !user.roles.includes('admin')) {
+                  <!-- The user pages of the admin panel are for admins only -->
+                  <a [href]="mainAppUrl.replace(trailingSlash, '') + '/profile'" class="menu-item">
+                    <span class="item-icon"><i class="fa-solid fa-user"></i></span>
+                    <span>Profile</span>
+                  </a>
+                } @else {
+                  <a
+                    [routerLink]="mainAppUrl ? ['/users', user.id] : ['/profile']"
+                    class="menu-item"
+                  >
+                    <span class="item-icon"><i class="fa-solid fa-user"></i></span>
+                    <span>Profile</span>
+                  </a>
+                }
+                @if (adminUrl) {
                   <a [href]="adminUrl" class="menu-item admin-link">
                     <span class="item-icon"><i class="fa-solid fa-screwdriver-wrench"></i></span>
                     <span>Admin Panel</span>

@@ -68,7 +68,8 @@ export interface CreateAttractionRequest {
   lat: number;
   lng: number;
   type_ids?: number[];
-  last_visited?: string;
+  /** The date of the signed-in user. Null removes it. */
+  last_visited?: string | null;
   wiki_term?: string;
 }
 

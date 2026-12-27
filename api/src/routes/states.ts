@@ -1,4 +1,5 @@
 import { requireAdmin } from '../utils/authUtil';
+import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
 import { stateService } from '../services/stateService';
 import { handleApiError } from '../utils/errorHandler';
@@ -35,6 +36,7 @@ router.get('/api/states', async (req: Request, res: Response) => {
       sortBy: sortBy || 'states.name',
       sortOrder: sortOrder || 'asc',
       includeDisabled: includeDisabled === 'true',
+      userId: await travelerId(req),
     });
 
     return res.status(200).json(result);
@@ -56,12 +58,15 @@ router.post('/api/states', requireAdmin, async (req: Request, res: Response) => 
   }
 
   try {
-    const result = await stateService.createState({
-      name,
-      abbr,
-      country_id,
-      last_visited,
-    });
+    const result = await stateService.createState(
+      {
+        name,
+        abbr,
+        country_id,
+        last_visited,
+      },
+      res.locals.actor.id
+    );
 
     return res.status(201).json({
       message: 'State created successfully.',
@@ -89,7 +94,7 @@ router.get('/api/states/:id', async (req: Request, res: Response) => {
   }
 
   try {
-    const state = await stateService.getStateById(id);
+    const state = await stateService.getStateById(id, await travelerId(req));
 
     if (!state) {
       return res.status(404).json({ error: 'State not found.' });
@@ -115,12 +120,16 @@ router.put('/api/states/:id', requireAdmin, async (req: Request, res: Response) 
   }
 
   try {
-    const result = await stateService.updateState(id, {
-      name,
-      abbr,
-      country_id,
-      last_visited,
-    });
+    const result = await stateService.updateState(
+      id,
+      {
+        name,
+        abbr,
+        country_id,
+        last_visited,
+      },
+      res.locals.actor.id
+    );
 
     if (!result.success) {
       return res.status(404).json({ error: 'State not found.' });

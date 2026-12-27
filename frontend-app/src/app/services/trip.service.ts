@@ -13,16 +13,16 @@ export class TripService {
   private readonly apiUrl = '/api/trips';
 
   /**
-   * Get all trips
+   * Get the trips of a user
    */
-  getTrips(): Observable<Trip[]> {
-    return this.http.get<Trip[]>(this.apiUrl);
+  getTrips(username: string): Observable<Trip[]> {
+    return this.http.get<Trip[]>(this.apiUrl, { params: { username } });
   }
 
   /**
-   * Get a single trip by ID
+   * Get a trip of a user by ID
    */
-  getTrip(id: number): Observable<Trip> {
-    return this.http.get<Trip>(`${this.apiUrl}/${id}`);
+  getTrip(username: string, id: number): Observable<Trip> {
+    return this.http.get<Trip>(`${this.apiUrl}/${id}`, { params: { username } });
   }
 }

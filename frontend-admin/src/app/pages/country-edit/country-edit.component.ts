@@ -273,7 +273,7 @@ export class CountryEditComponent implements OnInit, HasUnsavedChanges {
       slug: formValue.slug || undefined,
       world_region_id: formValue.world_region_id || null,
       world_sub_region_id: formValue.world_sub_region_id || null,
-      last_visited: this.formatDate(formValue.last_visited),
+      last_visited: this.formatDate(formValue.last_visited) ?? null,
       geo_map_id: formValue.geo_map_id || undefined,
     };
 

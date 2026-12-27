@@ -46,7 +46,6 @@ async function init() {
         sub_region TEXT,
         world_region_id INTEGER REFERENCES world_regions(id),
         world_sub_region_id INTEGER REFERENCES world_sub_regions(id),
-        last_visited TIMESTAMP,
         geo_map_id TEXT NOT NULL UNIQUE,
         created_date TIMESTAMP DEFAULT NOW(),
         updated_date TIMESTAMP DEFAULT NOW(),
@@ -73,18 +72,6 @@ async function init() {
         ON country_aliases (LOWER(alias));
     `);
 
-    // trips TABLE
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS trips (
-        id SERIAL PRIMARY KEY,
-        name TEXT NOT NULL,
-        notes TEXT,
-        plan JSONB NOT NULL DEFAULT '[]'::jsonb,
-        created_date TIMESTAMP DEFAULT NOW(),
-        updated_date TIMESTAMP DEFAULT NOW()
-      );
-    `);
-
     // states TABLE
     await client.query(`
       CREATE TABLE IF NOT EXISTS states (
@@ -92,7 +79,6 @@ async function init() {
         name TEXT NOT NULL,
         abbr TEXT,
         geo_map_id TEXT,
-        last_visited TIMESTAMP,
         country_id INTEGER NOT NULL,
         created_date TIMESTAMP DEFAULT NOW(),
         updated_date TIMESTAMP DEFAULT NOW(),
@@ -108,7 +94,6 @@ async function init() {
         name TEXT NOT NULL,
         lat DOUBLE PRECISION NOT NULL,
         lng DOUBLE PRECISION NOT NULL,
-        last_visited TIMESTAMP,
         state_id INTEGER,
         country_id INTEGER NOT NULL,
         wiki_term TEXT,
@@ -155,7 +140,6 @@ async function init() {
         lng DOUBLE PRECISION NOT NULL,
         country_id INTEGER NOT NULL,
         wiki_term TEXT,
-        last_visited TIMESTAMP,
         created_date TIMESTAMP DEFAULT NOW(),
         updated_date TIMESTAMP DEFAULT NOW(),
         disabled_date TIMESTAMP,
@@ -227,6 +211,33 @@ async function init() {
         created_date TIMESTAMP DEFAULT NOW(),
         updated_date TIMESTAMP DEFAULT NOW(),
         disabled_date TIMESTAMP
+      );
+    `);
+
+    // trips TABLE
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS trips (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        name TEXT NOT NULL,
+        notes TEXT,
+        plan JSONB NOT NULL DEFAULT '[]'::jsonb,
+        created_date TIMESTAMP DEFAULT NOW(),
+        updated_date TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_trips_user ON trips (user_id);
+    `);
+
+    // user_visits TABLE — when each user last visited a shared place
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS user_visits (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        entity_type TEXT NOT NULL CHECK (entity_type IN ('country', 'state', 'city', 'attraction')),
+        entity_id INTEGER NOT NULL,
+        last_visited TIMESTAMP NOT NULL,
+        PRIMARY KEY (user_id, entity_type, entity_id)
       );
     `);
 
@@ -374,100 +385,6 @@ async function init() {
         created_at TIMESTAMP DEFAULT NOW(),
         FOREIGN KEY (check_in_id) REFERENCES user_locations(id) ON DELETE CASCADE
       );
-    `);
-
-    // ── Triggers ──
-    // PostgreSQL triggers require a function + trigger pair. A last_visited trigger only ever
-    // raises the stored date, because dates also come from photos and manual edits.
-
-    // Trigger function: update country last_visited from attractions
-    await client.query(`
-      CREATE OR REPLACE FUNCTION update_country_last_visited_from_attraction()
-      RETURNS TRIGGER AS $$
-      BEGIN
-        UPDATE countries
-        SET last_visited = NEW.last_visited
-        WHERE id = NEW.country_id
-          AND NEW.last_visited IS NOT NULL
-          AND (last_visited IS NULL OR last_visited < NEW.last_visited);
-        RETURN NEW;
-      END;
-      $$ LANGUAGE plpgsql;
-    `);
-    await client.query(`
-      DROP TRIGGER IF EXISTS trg_update_country_last_visited_from_attraction ON attractions;
-      CREATE TRIGGER trg_update_country_last_visited_from_attraction
-      AFTER INSERT ON attractions
-      FOR EACH ROW
-      EXECUTE FUNCTION update_country_last_visited_from_attraction();
-    `);
-
-    // Trigger function: update country last_visited from cities
-    await client.query(`
-      CREATE OR REPLACE FUNCTION update_country_last_visited_from_city()
-      RETURNS TRIGGER AS $$
-      BEGIN
-        UPDATE countries
-        SET last_visited = NEW.last_visited
-        WHERE id = NEW.country_id
-          AND NEW.last_visited IS NOT NULL
-          AND (last_visited IS NULL OR last_visited < NEW.last_visited);
-        RETURN NEW;
-      END;
-      $$ LANGUAGE plpgsql;
-    `);
-    await client.query(`
-      DROP TRIGGER IF EXISTS trg_update_country_last_visited_from_city ON cities;
-      CREATE TRIGGER trg_update_country_last_visited_from_city
-      AFTER INSERT ON cities
-      FOR EACH ROW
-      EXECUTE FUNCTION update_country_last_visited_from_city();
-    `);
-
-    // Trigger function: update country last_visited from states
-    await client.query(`
-      CREATE OR REPLACE FUNCTION update_country_last_visited_from_state()
-      RETURNS TRIGGER AS $$
-      BEGIN
-        UPDATE countries
-        SET last_visited = NEW.last_visited
-        WHERE id = NEW.country_id
-          AND NEW.last_visited IS NOT NULL
-          AND (last_visited IS NULL OR last_visited < NEW.last_visited);
-        RETURN NEW;
-      END;
-      $$ LANGUAGE plpgsql;
-    `);
-    await client.query(`
-      DROP TRIGGER IF EXISTS trg_update_country_last_visited_from_state ON states;
-      CREATE TRIGGER trg_update_country_last_visited_from_state
-      AFTER UPDATE ON states
-      FOR EACH ROW
-      WHEN (OLD.last_visited IS DISTINCT FROM NEW.last_visited)
-      EXECUTE FUNCTION update_country_last_visited_from_state();
-    `);
-
-    // Trigger function: update state last_visited from cities
-    await client.query(`
-      CREATE OR REPLACE FUNCTION update_state_last_visited_from_city()
-      RETURNS TRIGGER AS $$
-      BEGIN
-        UPDATE states
-        SET last_visited = NEW.last_visited
-        WHERE id = NEW.state_id
-          AND NEW.last_visited IS NOT NULL
-          AND (last_visited IS NULL OR last_visited < NEW.last_visited);
-        RETURN NEW;
-      END;
-      $$ LANGUAGE plpgsql;
-    `);
-    await client.query(`
-      DROP TRIGGER IF EXISTS trg_update_state_last_visited_from_city ON cities;
-      CREATE TRIGGER trg_update_state_last_visited_from_city
-      AFTER UPDATE ON cities
-      FOR EACH ROW
-      WHEN (OLD.last_visited IS DISTINCT FROM NEW.last_visited)
-      EXECUTE FUNCTION update_state_last_visited_from_city();
     `);
 
     console.log('Database initialized successfully');

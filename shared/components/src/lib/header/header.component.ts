@@ -27,6 +27,7 @@ export class HeaderComponent {
 
   currentUser$ = this.authService.currentUser$;
   showUserMenu = signal(false);
+  protected readonly trailingSlash = /\/$/;
 
   toggleUserMenu(): void {
     this.showUserMenu.update((value) => !value);

@@ -1,4 +1,4 @@
-import { requireAdmin } from '../utils/authUtil';
+import { requireUser } from '../utils/authUtil';
 import { hasCoordinates } from '../utils/coordinates';
 import { Router, Request, Response } from 'express';
 import { geocodeService } from '../services/geocodeService';
@@ -6,7 +6,7 @@ import { geocodeService } from '../services/geocodeService';
 const router = Router();
 
 // POST /api/geocode
-router.post('/api/geocode', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/geocode', requireUser, async (req: Request, res: Response) => {
   const { city, country, place, state, latitude, longitude } = req.body;
 
   try {

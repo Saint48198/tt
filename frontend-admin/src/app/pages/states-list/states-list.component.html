@@ -9,10 +9,12 @@
       >
         Show Disabled
       </mat-slide-toggle>
-      <button mat-raised-button color="primary" routerLink="/states/new">
-        <mat-icon>add</mat-icon>
-        Add State
-      </button>
+      @if (isAdmin) {
+        <button mat-raised-button color="primary" routerLink="/states/new">
+          <mat-icon>add</mat-icon>
+          Add State
+        </button>
+      }
     </div>
   </div>
 
@@ -46,7 +48,7 @@
       <ng-container matColumnDef="last_visited">
         <th mat-header-cell *matHeaderCellDef mat-sort-header>Last Visited</th>
         <td mat-cell *matCellDef="let state">
-          {{ state.last_visited ? (state.last_visited | date: 'yyyy-MM') : 'Never' }}
+          {{ state.last_visited ? (state.last_visited | date: 'yyyy-MM' : 'UTC') : 'Never' }}
         </td>
       </ng-container>
 
@@ -54,12 +56,23 @@
       <ng-container matColumnDef="actions">
         <th mat-header-cell *matHeaderCellDef>Actions</th>
         <td mat-cell *matCellDef="let state">
-          <button mat-icon-button [routerLink]="['/states', state.id]" matTooltip="Edit">
-            <mat-icon>edit</mat-icon>
-          </button>
-          <button mat-icon-button color="warn" (click)="deleteState(state)" matTooltip="Delete">
-            <mat-icon>delete</mat-icon>
-          </button>
+          @if (isAdmin) {
+            <button mat-icon-button [routerLink]="['/states', state.id]" matTooltip="Edit">
+              <mat-icon>edit</mat-icon>
+            </button>
+            <button mat-icon-button color="warn" (click)="deleteState(state)" matTooltip="Delete">
+              <mat-icon>delete</mat-icon>
+            </button>
+          } @else {
+            <button
+              mat-icon-button
+              (click)="editVisit(state)"
+              matTooltip="Edit visited date"
+              aria-label="Edit visited date"
+            >
+              <mat-icon>edit_calendar</mat-icon>
+            </button>
+          }
         </td>
       </ng-container>
 

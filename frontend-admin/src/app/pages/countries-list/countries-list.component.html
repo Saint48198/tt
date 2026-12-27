@@ -9,10 +9,12 @@
       >
         Show Disabled
       </mat-slide-toggle>
-      <button mat-raised-button color="primary" routerLink="/countries/new">
-        <mat-icon>add</mat-icon>
-        Add Country
-      </button>
+      @if (isAdmin) {
+        <button mat-raised-button color="primary" routerLink="/countries/new">
+          <mat-icon>add</mat-icon>
+          Add Country
+        </button>
+      }
     </div>
   </div>
 
@@ -58,7 +60,7 @@
       <ng-container matColumnDef="last_visited">
         <th mat-header-cell *matHeaderCellDef mat-sort-header>Last Visited</th>
         <td mat-cell *matCellDef="let country">
-          {{ country.last_visited ? (country.last_visited | date: 'yyyy-MM') : 'Never' }}
+          {{ country.last_visited ? (country.last_visited | date: 'yyyy-MM' : 'UTC') : 'Never' }}
         </td>
       </ng-container>
 
@@ -66,12 +68,28 @@
       <ng-container matColumnDef="actions">
         <th mat-header-cell *matHeaderCellDef>Actions</th>
         <td mat-cell *matCellDef="let country">
-          <button mat-icon-button [routerLink]="['/countries', country.id]" matTooltip="Edit">
-            <mat-icon>edit</mat-icon>
-          </button>
-          <button mat-icon-button color="warn" (click)="deleteCountry(country)" matTooltip="Delete">
-            <mat-icon>delete</mat-icon>
-          </button>
+          @if (isAdmin) {
+            <button mat-icon-button [routerLink]="['/countries', country.id]" matTooltip="Edit">
+              <mat-icon>edit</mat-icon>
+            </button>
+            <button
+              mat-icon-button
+              color="warn"
+              (click)="deleteCountry(country)"
+              matTooltip="Delete"
+            >
+              <mat-icon>delete</mat-icon>
+            </button>
+          } @else {
+            <button
+              mat-icon-button
+              (click)="editVisit(country)"
+              matTooltip="Edit visited date"
+              aria-label="Edit visited date"
+            >
+              <mat-icon>edit_calendar</mat-icon>
+            </button>
+          }
         </td>
       </ng-container>
 

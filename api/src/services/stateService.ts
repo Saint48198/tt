@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { joinVisits, visitService } from './visitService';
 import { CountRow } from '@shared/types';
 
 interface State {
@@ -21,19 +22,21 @@ interface ListStatesOptions {
   sortBy?: string;
   sortOrder?: string;
   includeDisabled?: boolean;
+  /** Whose visited dates to include */
+  userId?: number | null;
 }
 
 interface CreateStateData {
   name: string;
   abbr?: string;
   country_id: number;
-  last_visited?: string;
+  last_visited?: string | null;
 }
 interface UpdateStateData {
   name?: string;
   abbr?: string;
   country_id?: number;
-  last_visited?: string;
+  last_visited?: string | null;
 }
 
 class StateService {
@@ -76,6 +79,7 @@ class StateService {
       sortBy = 'states.name',
       sortOrder = 'asc',
       includeDisabled = false,
+      userId = null,
     } = options;
     let sortByStr = sortBy.toString();
     const sortOrderStr = sortOrder.toString().toLowerCase();
@@ -97,16 +101,17 @@ class StateService {
 
     const whereClause = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
-    const baseSelect = `SELECT states.id, states.name, states.abbr, states.country_id, states.last_visited,
+    const baseSelect = `SELECT states.id, states.name, states.abbr, states.country_id, v.last_visited,
                                 states.created_date, states.updated_date, states.disabled_date,
                                 countries.name as country_name
                          FROM states JOIN countries ON states.country_id = countries.id
+                         ${joinVisits('state', 'states.id', paramIdx++)}
                          ${whereClause}`;
 
     if (all) {
       const states = await db.all<State>(
         `${baseSelect} ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()}`,
-        params
+        [...params, userId]
       );
       return { total: states.length, states };
     }
@@ -116,39 +121,44 @@ class StateService {
     const totalRow = await db.get<{ count: string }>(countQuery, params);
     const states = await db.all<State>(
       `${baseSelect} ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()} LIMIT $${paramIdx++} OFFSET $${paramIdx++}`,
-      [...params, limit, offset]
+      [...params, userId, limit, offset]
     );
     return { total: Number(totalRow?.count ?? 0), states, page, limit };
   }
 
-  public async getStateById(id: number): Promise<State | undefined> {
+  public async getStateById(id: number, userId: number | null = null): Promise<State | undefined> {
     return db.get<State>(
-      `SELECT states.id, states.name, states.abbr, states.country_id, states.last_visited,
+      `SELECT states.id, states.name, states.abbr, states.country_id, v.last_visited,
               states.created_date, states.updated_date, states.disabled_date,
               countries.name as country_name
-       FROM states JOIN countries ON states.country_id = countries.id WHERE states.id = $1 AND states.disabled_date IS NULL`,
-      [id]
+       FROM states JOIN countries ON states.country_id = countries.id
+       ${joinVisits('state', 'states.id', 2)}
+       WHERE states.id = $1 AND states.disabled_date IS NULL`,
+      [id, userId]
     );
   }
 
-  public async createState(data: CreateStateData): Promise<{ id: number }> {
+  public async createState(data: CreateStateData, userId: number): Promise<{ id: number }> {
     const { name, abbr, country_id, last_visited } = data;
     const result = await db.run(
-      'INSERT INTO states (name, abbr, country_id, last_visited) VALUES ($1,$2,$3,$4) RETURNING id',
-      [name, abbr || null, country_id, last_visited]
+      'INSERT INTO states (name, abbr, country_id) VALUES ($1,$2,$3) RETURNING id',
+      [name, abbr || null, country_id]
     );
+    await visitService.setVisit(userId, 'state', result.rows[0].id, last_visited);
     return { id: result.rows[0].id };
   }
 
   public async updateState(
     id: number,
-    data: UpdateStateData
+    data: UpdateStateData,
+    userId: number
   ): Promise<{ success: boolean; changes: number }> {
     const { name, abbr, country_id, last_visited } = data;
     const result = await db.run(
-      'UPDATE states SET name=$1, abbr=$2, country_id=$3, last_visited=$4, updated_date=NOW() WHERE id=$5',
-      [name, abbr || null, country_id, last_visited, id]
+      'UPDATE states SET name=$1, abbr=$2, country_id=$3, updated_date=NOW() WHERE id=$4',
+      [name, abbr || null, country_id, id]
     );
+    if (result.rowCount > 0) await visitService.setVisit(userId, 'state', id, last_visited);
     return { success: result.rowCount > 0, changes: result.rowCount };
   }
 

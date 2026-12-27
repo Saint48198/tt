@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { joinVisits } from './visitService';
 
 interface PlanItem {
   id: number;
@@ -11,6 +12,7 @@ interface PlanItem {
 
 interface Trip {
   id: number;
+  user_id: number;
   name: string;
   notes?: string;
   plan: PlanItem[];
@@ -52,17 +54,19 @@ class TripService {
   }
 
   /**
-   * Get all trips
+   * Get the trips of a user
    */
-  public async getTrips(): Promise<Trip[]> {
-    return db.all<Trip>('SELECT * FROM trips ORDER BY created_date DESC');
+  public async getTrips(userId: number | null): Promise<Trip[]> {
+    return db.all<Trip>('SELECT * FROM trips WHERE user_id = $1 ORDER BY created_date DESC', [
+      userId,
+    ]);
   }
 
   /**
-   * Get a trip by ID
+   * Get a trip of a user by ID
    */
-  public async getTripById(id: number | string): Promise<Trip | undefined> {
-    return db.get<Trip>('SELECT * FROM trips WHERE id = $1', [id]);
+  public async getTripById(id: number | string, userId: number | null): Promise<Trip | undefined> {
+    return db.get<Trip>('SELECT * FROM trips WHERE id = $1 AND user_id = $2', [id, userId]);
   }
 
   /**
@@ -87,12 +91,12 @@ class TripService {
   /**
    * Create a new trip
    */
-  public async createTrip(data: CreateTripData): Promise<{ id: number }> {
+  public async createTrip(data: CreateTripData, userId: number): Promise<{ id: number }> {
     const { name, notes, plan } = data;
     const sortedPlan = this.normalizePlan(plan || []);
     const result = await db.run(
-      'INSERT INTO trips (name, notes, plan) VALUES ($1, $2, $3) RETURNING id',
-      [name, notes || null, JSON.stringify(sortedPlan)]
+      'INSERT INTO trips (name, notes, plan, user_id) VALUES ($1, $2, $3, $4) RETURNING id',
+      [name, notes || null, JSON.stringify(sortedPlan), userId]
     );
     return { id: result.rows[0].id };
   }
@@ -102,13 +106,14 @@ class TripService {
    */
   public async updateTrip(
     id: number | string,
-    data: UpdateTripData
+    data: UpdateTripData,
+    userId: number
   ): Promise<{ success: boolean; changes: number }> {
     const { name, notes, plan } = data;
     const sortedPlan = this.normalizePlan(plan || []);
     const result = await db.run(
-      'UPDATE trips SET name = $1, notes = $2, plan = $3, updated_date = NOW() WHERE id = $4',
-      [name, notes || null, JSON.stringify(sortedPlan), id]
+      'UPDATE trips SET name = $1, notes = $2, plan = $3, updated_date = NOW() WHERE id = $4 AND user_id = $5',
+      [name, notes || null, JSON.stringify(sortedPlan), id, userId]
     );
     return { success: result.rowCount > 0, changes: result.rowCount };
   }
@@ -116,28 +121,32 @@ class TripService {
   /**
    * Delete a trip
    */
-  public async deleteTrip(id: number | string): Promise<{ success: boolean; changes: number }> {
-    const result = await db.run('DELETE FROM trips WHERE id = $1', [id]);
+  public async deleteTrip(
+    id: number | string,
+    userId: number
+  ): Promise<{ success: boolean; changes: number }> {
+    const result = await db.run('DELETE FROM trips WHERE id = $1 AND user_id = $2', [id, userId]);
     return { success: result.rowCount > 0, changes: result.rowCount };
   }
 
   /**
-   * Get countries visited in the last 5 years based on last_visited date
+   * Get the countries a user visited in the last 5 years
    */
-  public async getCountriesVisitedLastFiveYears(): Promise<CountryVisited[]> {
+  public async getCountriesVisitedLastFiveYears(userId: number | null): Promise<CountryVisited[]> {
     const fiveYearsAgo = new Date();
     fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 5);
 
     return db.all<CountryVisited>(
       `SELECT
-         name        AS country,
-         last_visited AS "lastVisited",
+         countries.name AS country,
+         v.last_visited AS "lastVisited",
          lat,
          lng
        FROM countries
-       WHERE last_visited >= $1 AND disabled_date IS NULL
-       ORDER BY last_visited DESC`,
-      [fiveYearsAgo]
+       ${joinVisits('country', 'countries.id', 2)}
+       WHERE v.last_visited >= $1 AND disabled_date IS NULL
+       ORDER BY v.last_visited DESC`,
+      [fiveYearsAgo, userId]
     );
   }
 }

@@ -39,14 +39,18 @@ const eiffelTower = {
 test.beforeEach(async ({ page }) => {
   const responses: Record<string, unknown> = {
     '/api/countries/visited/explore-tester': [unitedStates, france],
-    '/api/states?country_id=1&all=true': { states: [newYorkState] },
-    '/api/states?country_id=2&all=true': { states: [] },
-    '/api/cities?country_id=1&all=true&state_id=3': { cities: [newYorkCity] },
-    '/api/cities?country_id=2&all=true': { cities: [paris] },
-    '/api/attractions?country_id=2&all=true': { attractions: [eiffelTower] },
-    '/api/cities/4': newYorkCity,
-    '/api/cities/5': paris,
-    '/api/attractions/6': eiffelTower,
+    '/api/states?username=explore-tester&country_id=1&all=true': { states: [newYorkState] },
+    '/api/states?username=explore-tester&country_id=2&all=true': { states: [] },
+    '/api/cities?username=explore-tester&country_id=1&all=true&state_id=3': {
+      cities: [newYorkCity],
+    },
+    '/api/cities?username=explore-tester&country_id=2&all=true': { cities: [paris] },
+    '/api/attractions?username=explore-tester&country_id=2&all=true': {
+      attractions: [eiffelTower],
+    },
+    '/api/cities/4?username=explore-tester': newYorkCity,
+    '/api/cities/5?username=explore-tester': paris,
+    '/api/attractions/6?username=explore-tester': eiffelTower,
   };
   await page.route('**/api/**', (route) => {
     const { pathname, searchParams } = new URL(route.request().url());

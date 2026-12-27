@@ -6,7 +6,7 @@ SELECT :'photo_base_url' ~ '^https://[a-z0-9.-]+[.]s3[.][a-z0-9-]+[.]amazonaws[.
 \if :valid_base
 UPDATE public.photos
 SET url = :'photo_base_url' || photo_id
-WHERE photo_id LIKE 'uploads/%'
+WHERE photo_id ~ '^([^/]+/)?uploads/'
   AND url IS DISTINCT FROM :'photo_base_url' || photo_id;
 COMMIT;
 \else

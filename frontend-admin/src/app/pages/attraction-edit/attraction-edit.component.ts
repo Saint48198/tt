@@ -405,7 +405,7 @@ export class AttractionEditComponent implements OnInit {
       lat: +formValue.lat,
       lng: +formValue.lng,
       type_ids: formValue.type_ids || [],
-      last_visited: this.formatDate(formValue.last_visited),
+      last_visited: this.formatDate(formValue.last_visited) ?? null,
       wiki_term: formValue.wiki_term || undefined,
     };
 

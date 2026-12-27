@@ -190,7 +190,7 @@ export class TripDetailComponent implements OnInit {
   private loadTrip(id: number): void {
     this.loading.set(true);
     this.error.set(null);
-    this.tripService.getTrip(id).subscribe({
+    this.tripService.getTrip(this.username(), id).subscribe({
       next: (trip) => {
         const plan = this.parsePlan(trip.plan);
         this.trip.set({ ...trip, plan });

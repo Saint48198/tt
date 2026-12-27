@@ -30,7 +30,8 @@ export interface CreateStateRequest {
   name: string;
   country_id: number;
   abbr?: string;
-  last_visited?: string;
+  /** The date of the signed-in user. Null removes it. */
+  last_visited?: string | null;
 }
 
 export interface UpdateStateRequest extends CreateStateRequest {

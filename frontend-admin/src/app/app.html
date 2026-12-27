@@ -1,7 +1,7 @@
 <lib-header
   [title]="title"
   [mainAppUrl]="mainAppUrl"
-  [navLinks]="navLinks"
+  [navLinks]="(navLinks$ | async) ?? []"
   [showNav]="(currentUser$ | async) ? true : false"
 ></lib-header>
 <main class="app-main">

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, isDevMode } from '@angular/core';
 import { RouterModule, Router } from '@angular/router';
 import { AsyncPipe } from '@angular/common';
+import { map } from 'rxjs';
 import { HeaderComponent, FooterComponent } from '@shared/components';
 import { AuthService } from '@shared/services';
 
@@ -20,13 +21,18 @@ export class App {
 
   currentUser$ = this.authService.currentUser$;
 
-  navLinks = [
-    { label: 'Dashboard', path: '/' },
-    { label: 'Countries', path: '/countries' },
-    { label: 'States', path: '/states' },
-    { label: 'Cities', path: '/cities' },
-    { label: 'Attractions', path: '/attractions' },
-    { label: 'Trips', path: '/trips' },
-    { label: 'Photos', path: '/photos' },
+  private readonly navLinks = [
+    { label: 'Dashboard', path: '/', adminOnly: true },
+    { label: 'Countries', path: '/countries', adminOnly: false },
+    { label: 'States', path: '/states', adminOnly: false },
+    { label: 'Cities', path: '/cities', adminOnly: false },
+    { label: 'Attractions', path: '/attractions', adminOnly: false },
+    { label: 'Trips', path: '/trips', adminOnly: false },
+    { label: 'Photos', path: '/photos', adminOnly: false },
   ];
+
+  /** Links to the pages that the signed-in user may open */
+  navLinks$ = this.currentUser$.pipe(
+    map((user) => this.navLinks.filter((link) => !link.adminOnly || user?.roles?.includes('admin')))
+  );
 }

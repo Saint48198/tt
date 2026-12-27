@@ -565,7 +565,7 @@ describe('Explore map', () => {
     expect(pin).toBeDefined();
     requireValue(pin, 'pin').fire('click');
 
-    expect(loadDetail).toHaveBeenCalledWith(attraction);
+    expect(loadDetail).toHaveBeenCalledWith(attraction, 'traveler');
     expect(component.level()).toBe('attraction');
     expect(TestBed.inject(Location).path()).toBe('/traveler/explore/EX/attractions/point-park');
   });
@@ -603,7 +603,7 @@ describe('Explore map', () => {
     expect(pin).toBeDefined();
     requireValue(pin, 'pin').fire('click');
 
-    expect(loadDetail).toHaveBeenCalledWith(city);
+    expect(loadDetail).toHaveBeenCalledWith(city, 'traveler');
     expect(component.level()).toBe('city');
     expect(TestBed.inject(Location).path()).toBe(url);
   });
@@ -1235,7 +1235,7 @@ describe('Explore list and detail page navigation', () => {
       root.querySelector<HTMLElement>('app-entity-list .explore-card'),
       'app-entity-list .explore-card'
     ).click();
-    http.expectOne('/api/attractions/1').flush(stateAttractions[0]);
+    http.expectOne('/api/attractions/1?username=traveler').flush(stateAttractions[0]);
     http
       .expectOne((request) => request.url === '/api/photos/attractions/1')
       .flush({
@@ -1535,7 +1535,7 @@ describe('Explore list and detail page navigation', () => {
     const request = http.expectOne((req) => req.url === '/api/attractions');
     expect(request.request.params.get('state_id')).toBe(String(state.id));
     request.flush({ attractions: [{ ...first, states: [state] }] });
-    http.expectOne('/api/attractions/1').flush({ ...first, states: [state] });
+    http.expectOne('/api/attractions/1?username=traveler').flush({ ...first, states: [state] });
     http
       .expectOne((req) => req.url === '/api/photos/attractions/1')
       .flush({
@@ -1578,6 +1578,7 @@ describe('Explore list and detail page navigation', () => {
           .flush({ type: 'FeatureCollection', features: [] });
       }
       const listRequest = http.expectOne((request) => request.url === `/api/${entity}`);
+      expect(listRequest.request.params.get('username')).toBe('traveler');
       expect(listRequest.request.params.get('country_id')).toBe('1');
       expect(listRequest.request.params.get('all')).toBe('true');
       if (entity === 'attractions') expect(listRequest.request.params.has('state_id')).toBe(false);
@@ -1622,7 +1623,7 @@ describe('Explore list and detail page navigation', () => {
       requireValue(selectedPin, 'selectedPin').fire('click');
 
       function respondToDetailRequest(place: typeof first): void {
-        http.expectOne(`/api/${entity}/${place.id}`).flush(place);
+        http.expectOne(`/api/${entity}/${place.id}?username=traveler`).flush(place);
         if (entity === 'cities') {
           http
             .expectOne(

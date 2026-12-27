@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { joinVisits, visitService } from './visitService';
 
 /**
  * Thrown when an attempt is made to create/rename a city into an
@@ -58,6 +59,8 @@ interface ListCitiesOptions {
   sortBy?: string;
   sort?: string;
   includeDisabled?: boolean;
+  /** Whose visited dates to include */
+  userId?: number | null;
 }
 
 class CityService {
@@ -99,6 +102,7 @@ class CityService {
       sortBy = 'cities.name',
       sort = 'asc',
       includeDisabled = false,
+      userId = null,
     } = options;
     const offset = (page - 1) * limit;
 
@@ -134,15 +138,17 @@ class CityService {
     const whereClause = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
     let query = `
-      SELECT cities.id, cities.name, cities.lat, cities.lng, cities.last_visited,
+      SELECT cities.id, cities.name, cities.lat, cities.lng, v.last_visited,
              cities.created_date, cities.updated_date, cities.disabled_date,
              cities.country_id, countries.name AS country_name, cities.state_id, states.name AS state_name
       FROM cities
       JOIN countries ON cities.country_id = countries.id
       LEFT JOIN states ON cities.state_id = states.id
+      ${joinVisits('city', 'cities.id', paramIdx++)}
       ${whereClause}
       ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()}`;
 
+    params.push(userId);
     if (!all) {
       query += ` LIMIT $${paramIdx++} OFFSET $${paramIdx++}`;
       params.push(limit, offset);
@@ -181,17 +187,21 @@ class CityService {
     return { cities, total: Number(totalRow?.total ?? 0), page, limit };
   }
 
-  public async getCityById(id: number | string): Promise<City | undefined> {
+  public async getCityById(
+    id: number | string,
+    userId: number | null = null
+  ): Promise<City | undefined> {
     const city = await db.get<City>(
-      `SELECT cities.id, cities.name, cities.lat, cities.lng, cities.last_visited,
+      `SELECT cities.id, cities.name, cities.lat, cities.lng, v.last_visited,
               cities.created_date, cities.updated_date, cities.disabled_date,
               cities.country_id, countries.name AS country_name,
               cities.state_id, states.name AS state_name, cities.wiki_term
        FROM cities
        LEFT JOIN countries ON cities.country_id = countries.id
        LEFT JOIN states ON cities.state_id = states.id
+       ${joinVisits('city', 'cities.id', 2)}
        WHERE cities.id = $1 AND cities.disabled_date IS NULL`,
-      [id]
+      [id, userId]
     );
     if (city) {
       city.aliases = await db.all<CityAlias>(
@@ -202,15 +212,18 @@ class CityService {
     return city;
   }
 
-  public async createCity(data: {
-    name: string;
-    lat: number;
-    lng: number;
-    state_id?: number;
-    country_id: number;
-    last_visited?: string;
-    wiki_term?: string;
-  }): Promise<{ id: number }> {
+  public async createCity(
+    data: {
+      name: string;
+      lat: number;
+      lng: number;
+      state_id?: number;
+      country_id: number;
+      last_visited?: string | null;
+      wiki_term?: string;
+    },
+    userId: number
+  ): Promise<{ id: number }> {
     const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = data;
 
     // Prevent duplicates: same name + country + state (where state may be NULL).
@@ -221,9 +234,10 @@ class CityService {
 
     try {
       const result = await db.run(
-        'INSERT INTO cities (name, lat, lng, state_id, country_id, last_visited, wiki_term) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
-        [name, lat, lng, state_id || null, country_id, last_visited, wiki_term]
+        'INSERT INTO cities (name, lat, lng, state_id, country_id, wiki_term) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
+        [name, lat, lng, state_id || null, country_id, wiki_term]
       );
+      await visitService.setVisit(userId, 'city', result.rows[0].id, last_visited);
       return { id: result.rows[0].id };
     } catch (err) {
       // Race condition: another request inserted the same city between our
@@ -243,9 +257,10 @@ class CityService {
       lng: number;
       state_id?: number;
       country_id: number;
-      last_visited?: string;
+      last_visited?: string | null;
       wiki_term?: string;
-    }
+    },
+    userId: number
   ): Promise<{ success: boolean; changes: number }> {
     const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = data;
 
@@ -257,9 +272,11 @@ class CityService {
 
     try {
       const result = await db.run(
-        'UPDATE cities SET name=$1, lat=$2, lng=$3, state_id=$4, country_id=$5, last_visited=$6, wiki_term=$7, updated_date=NOW() WHERE id=$8',
-        [name, lat, lng, state_id || null, country_id, last_visited, wiki_term, id]
+        'UPDATE cities SET name=$1, lat=$2, lng=$3, state_id=$4, country_id=$5, wiki_term=$6, updated_date=NOW() WHERE id=$7',
+        [name, lat, lng, state_id || null, country_id, wiki_term, id]
       );
+      if (result.rowCount > 0)
+        await visitService.setVisit(userId, 'city', Number(id), last_visited);
       return { success: result.rowCount > 0, changes: result.rowCount };
     } catch (err) {
       if (isUniqueViolation(err, 'idx_cities_unique_name_country_state')) {
@@ -367,7 +384,7 @@ class CityService {
 
     // Check name first
     let city = await db.get<City>(
-      `SELECT cities.*, countries.name AS country_name, states.name AS state_name
+      `SELECT cities.*, NULL AS last_visited, countries.name AS country_name, states.name AS state_name
        FROM cities
        LEFT JOIN countries ON cities.country_id = countries.id
        LEFT JOIN states ON cities.state_id = states.id
@@ -384,7 +401,7 @@ class CityService {
     );
     if (aliasRow) {
       city = await db.get<City>(
-        `SELECT cities.*, countries.name AS country_name, states.name AS state_name
+        `SELECT cities.*, NULL AS last_visited, countries.name AS country_name, states.name AS state_name
          FROM cities
          LEFT JOIN countries ON cities.country_id = countries.id
          LEFT JOIN states ON cities.state_id = states.id

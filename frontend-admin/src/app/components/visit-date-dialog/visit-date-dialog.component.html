@@ -1,0 +1,36 @@
+<h2 mat-dialog-title>Last visited: {{ data.name }}</h2>
+<mat-dialog-content>
+  <mat-form-field appearance="outline" class="date-field">
+    <mat-label>Month and year</mat-label>
+    <input
+      matInput
+      readonly
+      [matDatepicker]="picker"
+      [formControl]="date"
+      (click)="picker.open()"
+      placeholder="Never"
+    />
+    @if (date.value) {
+      <button
+        mat-icon-button
+        matIconSuffix
+        type="button"
+        aria-label="Clear date"
+        (click)="date.setValue(null)"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
+    }
+    <mat-datepicker-toggle matIconSuffix [for]="picker"></mat-datepicker-toggle>
+    <mat-datepicker
+      #picker
+      startView="multi-year"
+      (monthSelected)="onMonthSelected($event, picker)"
+    ></mat-datepicker>
+    <mat-hint>Leave empty if you have not been there. Only your own date changes.</mat-hint>
+  </mat-form-field>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-stroked-button mat-dialog-close>Cancel</button>
+  <button mat-raised-button color="primary" (click)="save()">Save</button>
+</mat-dialog-actions>

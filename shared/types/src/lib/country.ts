@@ -61,7 +61,8 @@ export interface CreateCountryRequest {
   sub_region?: string;
   world_region_id?: number | null;
   world_sub_region_id?: number | null;
-  last_visited?: string;
+  /** The date of the signed-in user. Null removes it. */
+  last_visited?: string | null;
   geo_map_id?: string;
 }
 
