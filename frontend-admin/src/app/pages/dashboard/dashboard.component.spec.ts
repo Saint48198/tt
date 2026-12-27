@@ -3,7 +3,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { CaptchaLoaderService } from '@shared/components';
 import { AuthService } from '@shared/services';
+import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { DashboardComponent } from './dashboard.component';
 import { LoginComponent } from '../login/login.component';
@@ -14,7 +16,12 @@ describe('Admin session', () => {
   beforeEach(() => {
     localStorage.removeItem('auth_token');
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: CaptchaLoaderService, useValue: { siteKey: () => of(null) } },
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     auth = TestBed.inject(AuthService);
@@ -54,7 +61,7 @@ describe('Admin session', () => {
   it('revokes a member session when admin sign-in is denied', async () => {
     const fixture = TestBed.createComponent(LoginComponent);
     const login = fixture.componentInstance;
-    login.loginForm.setValue({ username: 'fixture', password: 'example' });
+    login.loginForm.patchValue({ username: 'fixture', password: 'example' });
     login.onSubmit();
     loginResponse(['user']);
     expect(login.isLoading()).toBe(true);
@@ -68,7 +75,7 @@ describe('Admin session', () => {
   it('keeps the session and explains when the sign-out after a denied sign-in fails', async () => {
     const fixture = TestBed.createComponent(LoginComponent);
     const login = fixture.componentInstance;
-    login.loginForm.setValue({ username: 'fixture', password: 'example' });
+    login.loginForm.patchValue({ username: 'fixture', password: 'example' });
     login.onSubmit();
     loginResponse(['user']);
     http.expectOne('/api/logout').error(new ProgressEvent('error'));
@@ -80,7 +87,7 @@ describe('Admin session', () => {
 
   it('finishes the sign-out when the sign-in page is closed meanwhile', async () => {
     const fixture = TestBed.createComponent(LoginComponent);
-    fixture.componentInstance.loginForm.setValue({ username: 'fixture', password: 'example' });
+    fixture.componentInstance.loginForm.patchValue({ username: 'fixture', password: 'example' });
     fixture.componentInstance.onSubmit();
     loginResponse(['user']);
     fixture.destroy();

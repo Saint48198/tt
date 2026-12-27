@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { CaptchaLoaderService } from './captcha-loader.service';
+import { CAPTCHA_LOAD_TIMEOUT_MS, CaptchaLoaderService } from './captcha-loader.service';
 
 describe('CaptchaLoaderService', () => {
   const page = window as { turnstile?: unknown };
@@ -38,6 +38,16 @@ describe('CaptchaLoaderService', () => {
     service.turnstile$.subscribe(received);
     expect(received.mock.calls).toEqual([[page.turnstile], [page.turnstile], [page.turnstile]]);
     expect(scripts()).toHaveLength(1);
+  });
+
+  it('gives up on a script that hangs, so that it can be tried again', () => {
+    jest.useFakeTimers();
+    const failed = jest.fn();
+    service.turnstile$.subscribe({ error: failed });
+    jest.advanceTimersByTime(CAPTCHA_LOAD_TIMEOUT_MS);
+    jest.useRealTimers();
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(scripts()).toHaveLength(0);
   });
 
   it('loads the script again after a failure', () => {

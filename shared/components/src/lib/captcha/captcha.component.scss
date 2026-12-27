@@ -2,6 +2,11 @@
   display: block;
 }
 
+/* Takes up no space when the captcha is off */
+:host([hidden]) {
+  display: none;
+}
+
 p {
   margin: 0.5rem 0;
 }

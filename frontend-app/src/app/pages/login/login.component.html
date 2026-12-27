@@ -51,6 +51,8 @@
         }
       </div>
 
+      <lib-captcha class="captcha" formControlName="captcha" action="login" />
+
       <button type="submit" [disabled]="loginForm.invalid || isLoading()" class="login-button">
         @if (isLoading()) {
           <span>Signing in...</span>

@@ -39,12 +39,17 @@ export class AuthService {
     this.loadUserFromToken();
   }
 
-  login(username: string, password: string): Observable<LoginResponse> {
+  /** `headers` carries the captcha token when the captcha is on. */
+  login(
+    username: string,
+    password: string,
+    headers: Record<string, string> = {}
+  ): Observable<LoginResponse> {
     return this.http
       .post<LoginResponse>(
         `${this.apiUrl}/login`,
         { username, password },
-        { withCredentials: true }
+        { withCredentials: true, headers }
       )
       .pipe(
         tap((response) => {

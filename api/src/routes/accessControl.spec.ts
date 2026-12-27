@@ -36,6 +36,8 @@ let adminToken: string;
 const sessions = new Map<string, typeof admin | typeof member>();
 
 beforeAll(async () => {
+  delete process.env.TURNSTILE_SITE_KEY;
+  delete process.env.TURNSTILE_SECRET_KEY;
   process.env.JWT_SECRET = 'local-access-test';
   memberToken = generateToken(member);
   adminToken = generateToken(admin);
@@ -257,6 +259,21 @@ it.each(['production', 'development'])(
     }
   }
 );
+
+it('does not check a password without a valid captcha when the captcha is on', async () => {
+  const login = jest.spyOn(sessionService, 'login');
+  process.env.TURNSTILE_SITE_KEY = 'site';
+  process.env.TURNSTILE_SECRET_KEY = 'secret';
+  try {
+    const body = { username: member.username, password: 'fixture' };
+    expect((await request('POST', 'login', undefined, body)).status).toBe(400);
+    expect(login).not.toHaveBeenCalled();
+  } finally {
+    delete process.env.TURNSTILE_SITE_KEY;
+    delete process.env.TURNSTILE_SECRET_KEY;
+    login.mockRestore();
+  }
+});
 
 describe('creating users', () => {
   const valid = { username: 'new', email: 'new@example.test', password: 'Example!1234' };

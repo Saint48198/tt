@@ -45,6 +45,7 @@ const FLEXIBLE_MIN_WIDTH = 300;
   selector: 'lib-captcha',
   templateUrl: './captcha.component.html',
   styleUrl: './captcha.component.scss',
+  host: { '[hidden]': 'off()' },
   providers: [
     { provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => CaptchaComponent), multi: true },
     { provide: NG_VALIDATORS, useExisting: forwardRef(() => CaptchaComponent), multi: true },
@@ -56,6 +57,7 @@ export class CaptchaComponent implements ControlValueAccessor, Validator {
   readonly theme = input<'light' | 'dark' | 'auto'>('light');
 
   protected readonly failed = signal(false);
+  protected readonly off = signal(false);
 
   private readonly container = viewChild.required<ElementRef<HTMLElement>>('container');
   private readonly loader = inject(CaptchaLoaderService);
@@ -65,7 +67,6 @@ export class CaptchaComponent implements ControlValueAccessor, Validator {
   private turnstile: Turnstile | null = null;
   private widgetId: string | null = null;
   private token: string | null = null;
-  private off = false;
 
   private onChange: (token: string | null) => void = () => undefined;
   private onTouched: () => void = () => undefined;
@@ -99,7 +100,7 @@ export class CaptchaComponent implements ControlValueAccessor, Validator {
   }
 
   validate(): ValidationErrors | null {
-    return this.off || this.token ? null : { captcha: true };
+    return this.off() || this.token ? null : { captcha: true };
   }
 
   protected retry(): void {
@@ -129,7 +130,7 @@ export class CaptchaComponent implements ControlValueAccessor, Validator {
   }
 
   private turnOff(): void {
-    this.off = true;
+    this.off.set(true);
     this.onValidatorChange();
     this.changeDetector.markForCheck();
   }

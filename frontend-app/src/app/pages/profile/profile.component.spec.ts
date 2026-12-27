@@ -3,8 +3,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { HeaderComponent } from '@shared/components';
+import { CaptchaLoaderService, HeaderComponent } from '@shared/components';
 import { AuthService } from '@shared/services';
+import { of } from 'rxjs';
 import { appRoutes } from '../../app.routes';
 import { ProfileComponent } from './profile.component';
 
@@ -17,7 +18,12 @@ describe('Member account menu', () => {
   beforeEach(() => {
     localStorage.removeItem('auth_token');
     TestBed.configureTestingModule({
-      providers: [provideRouter(appRoutes), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter(appRoutes),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: CaptchaLoaderService, useValue: { siteKey: () => of(null) } },
+      ],
     });
     auth = TestBed.inject(AuthService);
     http = TestBed.inject(HttpTestingController);

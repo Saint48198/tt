@@ -3,13 +3,14 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { Observable, map, of, switchMap } from 'rxjs';
+import { CaptchaComponent, captchaHeaders } from '@shared/components';
 import { AuthService } from '@shared/services';
 
 @Component({
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-login',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, CaptchaComponent],
   templateUrl: './login.component.html',
   styleUrl: './login.component.scss',
 })
@@ -23,6 +24,7 @@ export class LoginComponent {
   loginForm: FormGroup = this.fb.group({
     username: ['', [Validators.required]],
     password: ['', [Validators.required]],
+    captcha: [''],
   });
 
   readonly isLoading = signal(false);
@@ -36,10 +38,10 @@ export class LoginComponent {
     this.isLoading.set(true);
     this.errorMessage.set('');
 
-    const { username, password } = this.loginForm.value;
+    const { username, password, captcha } = this.loginForm.value;
 
     this.authService
-      .login(username, password)
+      .login(username, password, captchaHeaders(captcha))
       .pipe(
         // Before switchMap, so that leaving the page does not cancel the sign-out below
         takeUntilDestroyed(this.destroyRef),
@@ -49,17 +51,22 @@ export class LoginComponent {
         next: (denied) => {
           if (denied) {
             this.errorMessage.set(denied);
-            this.isLoading.set(false);
+            this.finishAttempt();
             return;
           }
           const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
           this.router.navigateByUrl(returnUrl);
         },
         error: (error) => {
-          this.isLoading.set(false);
-          this.errorMessage.set(error?.error?.message || 'Login failed. Please try again.');
+          this.finishAttempt();
+          this.errorMessage.set(error?.error?.error || 'Login failed. Please try again.');
         },
       });
+  }
+
+  private finishAttempt(): void {
+    this.isLoading.set(false);
+    this.loginForm.controls['captcha'].reset(); // Each token works once
   }
 
   /** Ends the session of a user who is not an admin, and returns the message to show. */

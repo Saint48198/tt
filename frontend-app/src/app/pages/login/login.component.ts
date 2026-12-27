@@ -1,13 +1,14 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
+import { CaptchaComponent, captchaHeaders } from '@shared/components';
 import { AuthService } from '@shared/services';
 
 @Component({
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-login',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, CaptchaComponent],
   templateUrl: './login.component.html',
   styleUrl: './login.component.scss',
 })
@@ -20,6 +21,7 @@ export class LoginComponent {
   loginForm = this.fb.group({
     username: ['', [Validators.required]],
     password: ['', [Validators.required]],
+    captcha: [''],
   });
 
   isLoading = signal(false);
@@ -31,18 +33,21 @@ export class LoginComponent {
     this.isLoading.set(true);
     this.errorMessage.set(null);
 
-    const { username, password } = this.loginForm.value;
+    const { username, password, captcha } = this.loginForm.value;
 
-    this.authService.login(username as string, password as string).subscribe({
-      next: () => {
-        this.isLoading.set(false);
-        const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
-        this.router.navigateByUrl(returnUrl);
-      },
-      error: (err) => {
-        this.isLoading.set(false);
-        this.errorMessage.set(err?.error?.error || 'Login failed. Please try again.');
-      },
-    });
+    this.authService
+      .login(username as string, password as string, captchaHeaders(captcha))
+      .subscribe({
+        next: () => {
+          this.isLoading.set(false);
+          const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
+          this.router.navigateByUrl(returnUrl);
+        },
+        error: (err) => {
+          this.isLoading.set(false);
+          this.loginForm.controls.captcha.reset(); // Each token works once
+          this.errorMessage.set(err?.error?.error || 'Login failed. Please try again.');
+        },
+      });
   }
 }

@@ -1,4 +1,5 @@
 export * from './lib/captcha/captcha.component';
+export * from './lib/captcha/captcha-loader.service';
 export * from './lib/header/header.component';
 export * from './lib/footer/footer.component';
 export * from './lib/map/map.component';

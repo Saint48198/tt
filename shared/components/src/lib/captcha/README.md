@@ -3,6 +3,8 @@
 `<lib-captcha>` is a form control backed by [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/).
 A form needs both parts below. Without the API check, the captcha protects nothing.
 
+The public and admin sign-in forms use it, with the action `login`. They share `POST /api/login`.
+
 ## 1. The form
 
 Import `CaptchaComponent` from `@shared/components`, add a control, and place the component:

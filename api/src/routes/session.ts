@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { sessionService } from '../services/sessionService';
 import { authenticateRequest, requestToken } from '../utils/authUtil';
+import { requireCaptcha } from '../utils/captcha';
 
 const router = Router();
 
@@ -13,8 +14,8 @@ function authCookieOptions() {
   };
 }
 
-// POST /api/login
-router.post('/api/login', async (req: Request, res: Response) => {
+// POST /api/login - used by the public and admin sign-in forms
+router.post('/api/login', requireCaptcha('login'), async (req: Request, res: Response) => {
   const { username, password } = req.body;
 
   try {

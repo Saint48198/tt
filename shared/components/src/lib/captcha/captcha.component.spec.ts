@@ -79,6 +79,7 @@ describe('CaptchaComponent', () => {
     loader.siteKey.mockReturnValue(of(null));
     await create();
     expect(scriptRequested).not.toHaveBeenCalled();
+    expect((page().querySelector('lib-captcha') as HTMLElement).hidden).toBe(true);
     expect(sendDisabled()).toBe(false);
   });
 
