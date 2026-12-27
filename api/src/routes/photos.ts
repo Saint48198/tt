@@ -1,7 +1,8 @@
 import { authenticateRequest, requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
-import { photoService } from '../services/photoService';
+import { DuplicatePhotoError, photoService } from '../services/photoService';
 import { db } from '../db';
+import { slugMatches, slugOf } from '../utils/slug';
 import formidable from 'formidable';
 
 const router = Router();
@@ -25,64 +26,70 @@ router.get('/api/photos/map', async (req: Request, res: Response) => {
     let countryId: number | undefined;
     let stateId: number | undefined;
     let entityName: string | undefined;
+    // A filter that matches nothing must not fall back to every photo.
+    const noMatch = () => res.status(200).json({ photos: [] });
 
-    // Resolve country slug to country ID
-    const countrySlug = req.query.country as string | undefined;
+    const countrySlug = slugOf(req.query.country);
     if (countrySlug) {
       const country = await db.get<{ id: number; name: string }>(
-        'SELECT id, name FROM countries WHERE (LOWER(abbreviation) = LOWER($1) OR LOWER(name) = LOWER($1)) AND disabled_date IS NULL',
+        `SELECT id, name FROM countries
+         WHERE (LOWER(abbreviation) = $1 OR LOWER(name) = $1 OR ${slugMatches('name')})
+           AND disabled_date IS NULL
+         ORDER BY id LIMIT 1`,
         [countrySlug]
       );
-      if (country) {
-        countryId = country.id;
-        entityName = country.name;
-      }
+      if (!country) return noMatch();
+      countryId = country.id;
+      entityName = country.name;
     }
 
-    // Resolve state slug to state ID
-    const stateSlug = req.query.state as string | undefined;
+    const stateSlug = slugOf(req.query.state);
     if (stateSlug) {
-      const stateName = stateSlug.replace(/-/g, ' ');
-      let stateQuery =
-        'SELECT id, name FROM states WHERE (LOWER(abbr) = LOWER($1) OR LOWER(name) = LOWER($1)) AND disabled_date IS NULL';
-      const stateParams: (string | number)[] = [stateName];
-      if (countryId) {
-        stateQuery += ' AND country_id = $2';
-        stateParams.push(countryId);
-      }
-      const state = await db.get<{ id: number; name: string }>(stateQuery, stateParams);
-      if (state) {
-        stateId = state.id;
-        entityName = state.name;
-      }
+      const state = await db.get<{ id: number; name: string }>(
+        `SELECT id, name FROM states
+         WHERE (LOWER(abbr) = $1 OR LOWER(name) = $1 OR ${slugMatches('name')})
+           AND ($2::int IS NULL OR country_id = $2)
+           AND disabled_date IS NULL
+         ORDER BY id LIMIT 1`,
+        [stateSlug, countryId ?? null]
+      );
+      if (!state) return noMatch();
+      stateId = state.id;
+      entityName = state.name;
     }
 
-    // Resolve city slug to city ID
-    const citySlug = req.query.city as string | undefined;
+    const citySlug = slugOf(req.query.city);
     if (citySlug) {
-      const cityName = citySlug.replace(/-/g, ' ');
       const city = await db.get<{ id: number; name: string }>(
-        'SELECT id, name FROM cities WHERE LOWER(name) = LOWER($1) AND disabled_date IS NULL',
-        [cityName]
+        `SELECT id, name FROM cities
+         WHERE (LOWER(name) = $1 OR ${slugMatches('name')})
+           AND ($2::int IS NULL OR country_id = $2)
+           AND ($3::int IS NULL OR state_id = $3)
+           AND disabled_date IS NULL
+         ORDER BY id LIMIT 1`,
+        [citySlug, countryId ?? null, stateId ?? null]
       );
-      if (city) {
-        cityId = city.id;
-        entityName = city.name;
-      }
+      if (!city) return noMatch();
+      cityId = city.id;
+      entityName = city.name;
     }
 
-    // Resolve attraction slug to attraction ID
-    const attractionSlug = req.query.attraction as string | undefined;
+    const attractionSlug = slugOf(req.query.attraction);
     if (attractionSlug) {
-      const attractionName = attractionSlug.replace(/-/g, ' ');
       const attraction = await db.get<{ id: number; name: string }>(
-        'SELECT id, name FROM attractions WHERE LOWER(name) = LOWER($1) AND disabled_date IS NULL',
-        [attractionName]
+        `SELECT id, name FROM attractions
+         WHERE (LOWER(name) = $1 OR ${slugMatches('name')})
+           AND ($2::int IS NULL OR country_id = $2)
+           AND ($3::int IS NULL OR EXISTS (
+             SELECT 1 FROM attraction_state_assignments asa
+             WHERE asa.attraction_id = attractions.id AND asa.state_id = $3))
+           AND disabled_date IS NULL
+         ORDER BY id LIMIT 1`,
+        [attractionSlug, countryId ?? null, stateId ?? null]
       );
-      if (attraction) {
-        attractionId = attraction.id;
-        entityName = attraction.name;
-      }
+      if (!attraction) return noMatch();
+      attractionId = attraction.id;
+      entityName = attraction.name;
     }
 
     const photos = await photoService.getPhotosForMap({ cityId, attractionId, countryId, stateId });
@@ -244,7 +251,9 @@ router.post('/api/photos/bulk/add', requireAdmin, async (req: Request, res: Resp
       userId: String(res.locals.actor.id),
     });
 
-    return res.status(201).json({ message: 'Photos added successfully' });
+    return res
+      .status(201)
+      .json({ message: 'Photos added successfully', duplicates: result.duplicates });
   } catch (error) {
     console.error('Failed to add photos:', error);
     const message = error instanceof Error ? error.message : 'Failed to add photos';
@@ -362,6 +371,10 @@ router.post('/api/photos/upload', requireAdmin, async (req: Request, res: Respon
     form.on('progress', (received, expected) => {
       console.log(`[${reqId}] form:progress ${received}/${expected}`);
     });
+    // Files are reported as they finish writing. Keep the order they were sent in, because the
+    // client matches metadata and results by position.
+    const sentOrder: unknown[] = [];
+    form.on('fileBegin', (_name, file) => sentOrder.push(file));
     form.on('file', (name, file) => {
       console.log(
         `[${reqId}] form:file name=${name} originalFilename=${file.originalFilename} size=${file.size}`
@@ -407,6 +420,7 @@ router.post('/api/photos/upload', requireAdmin, async (req: Request, res: Respon
         typeof (f as { filepath?: unknown }).filepath === 'string' &&
         typeof (f as { newFilename?: unknown }).newFilename === 'string'
     );
+    uploadedFiles.sort((a, b) => sentOrder.indexOf(a) - sentOrder.indexOf(b));
 
     if (uploadedFiles.length === 0) {
       return res.status(400).json({ error: 'No valid files uploaded' });
@@ -431,6 +445,7 @@ router.post('/api/photos/upload', requireAdmin, async (req: Request, res: Respon
           latitude?: number;
           longitude?: number;
           created_date?: string;
+          content_hash?: string;
         }>
       | undefined;
     try {
@@ -484,6 +499,7 @@ router.post('/api/photos/add', requireAdmin, async (req: Request, res: Response)
     state_id,
     created_date,
     original_filename,
+    content_hash,
   } = req.body;
 
   if (!photo_id || !url) {
@@ -505,9 +521,13 @@ router.post('/api/photos/add', requireAdmin, async (req: Request, res: Response)
       tags: Array.isArray(tags) ? tags : undefined,
       created_date: created_date || undefined,
       original_filename: original_filename || undefined,
+      content_hash: content_hash || undefined,
     });
     return res.status(201).json({ message: 'Photo added to database.', id: result.id });
   } catch (error) {
+    if (error instanceof DuplicatePhotoError) {
+      return res.status(409).json({ error: error.message, code: error.code });
+    }
     console.error('Failed to add photo:', error);
     const message = error instanceof Error ? error.message : 'Failed to add photo';
     return res.status(500).json({ error: message });

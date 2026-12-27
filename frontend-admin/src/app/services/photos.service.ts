@@ -106,6 +106,7 @@ export class PhotosService {
     tags?: string[];
     created_date?: string | null;
     original_filename?: string | null;
+    content_hash?: string | null;
   }): Observable<{ message: string; id: number }> {
     return this.http.post<{ message: string; id: number }>(`${this.apiUrl}/add`, data);
   }
@@ -122,6 +123,7 @@ export class PhotosService {
       latitude?: number;
       longitude?: number;
       created_date?: string;
+      content_hash?: string;
     }>
   ): Observable<UploadPhotosResponse> {
     const formData = new FormData();
@@ -144,9 +146,12 @@ export class PhotosService {
       tags?: string[];
       latitude?: number | null;
       longitude?: number | null;
+      created_date?: string | null;
+      original_filename?: string | null;
+      content_hash?: string | null;
     }[]
-  ): Observable<{ message: string }> {
-    return this.http.post<{ message: string }>(`${this.apiUrl}/bulk/add`, {
+  ): Observable<{ message: string; duplicates: string[] }> {
+    return this.http.post<{ message: string; duplicates: string[] }>(`${this.apiUrl}/bulk/add`, {
       entityType,
       entityId,
       photos,

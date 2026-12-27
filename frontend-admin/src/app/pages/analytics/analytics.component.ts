@@ -24,7 +24,7 @@ import {
 } from '../../services/analytics.service';
 import { DashboardService, DashboardStats } from '../../services/dashboard.service';
 import { WordCloudService, WordCloudItem } from '../../services/word-cloud.service';
-import { WordCloudComponent, WordCloudFilters } from '@shared/components';
+import { escapeHtml, WordCloudComponent, WordCloudFilters } from '@shared/components';
 import { forkJoin, catchError, of } from 'rxjs';
 import * as d3 from 'd3';
 
@@ -300,7 +300,7 @@ export class AnalyticsComponent implements OnDestroy {
         }
         tooltip.transition().duration(200).style('opacity', 1);
         tooltip
-          .html(`<strong>${d.data.name}</strong><br/>${d.data.value.toLocaleString()}`)
+          .html(`<strong>${escapeHtml(d.data.name)}</strong><br/>${d.data.value.toLocaleString()}`)
           .style('left', `${event.offsetX + 10}px`)
           .style('top', `${event.offsetY - 28}px`);
       })
@@ -429,7 +429,7 @@ export class AnalyticsComponent implements OnDestroy {
         d3.select(this).attr('fill', '#764ba2');
         tooltip.transition().duration(200).style('opacity', 1);
         tooltip
-          .html(`<strong>${d.date}</strong><br/>${d.count} photos`)
+          .html(`<strong>${escapeHtml(d.date)}</strong><br/>${d.count} photos`)
           .style('left', `${event.offsetX + 10}px`)
           .style('top', `${event.offsetY - 28}px`);
       })
@@ -680,7 +680,7 @@ export class AnalyticsComponent implements OnDestroy {
         d3.select(this).transition().duration(200).attr('r', 6);
         tooltip.transition().duration(200).style('opacity', 1);
         tooltip
-          .html(`<strong>${d.date}</strong><br/>${d.count.toLocaleString()} photos`)
+          .html(`<strong>${escapeHtml(d.date)}</strong><br/>${d.count.toLocaleString()} photos`)
           .style('left', `${event.offsetX + 10}px`)
           .style('top', `${event.offsetY - 28}px`);
       })
@@ -847,7 +847,7 @@ export class AnalyticsComponent implements OnDestroy {
         d3.select(this).attr('fill', '#4338ca');
         tooltip.transition().duration(200).style('opacity', 1);
         tooltip
-          .html(`<strong>${d.country}</strong><br/>${d.count.toLocaleString()} photos`)
+          .html(`<strong>${escapeHtml(d.country)}</strong><br/>${d.count.toLocaleString()} photos`)
           .style('left', `${event.offsetX + 10}px`)
           .style('top', `${event.offsetY - 28}px`);
       })

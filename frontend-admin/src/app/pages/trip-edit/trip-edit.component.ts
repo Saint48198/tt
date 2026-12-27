@@ -267,6 +267,12 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
       });
   }
 
+  /** Read a coordinate field. Empty is null, and 0 is a valid coordinate. */
+  parseCoordinate(event: Event): number | null {
+    const { value } = event.target as HTMLInputElement;
+    return value.trim() === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+  }
+
   // ── Inline add new country ──
 
   startAddCountry(fieldKey: string): void {
@@ -285,13 +291,13 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
 
   confirmAddCountry(fieldKey: string): void {
     const name = this.newCountryName().trim();
-    if (!name) return;
+    const lat = this.newCountryLat();
+    const lng = this.newCountryLng();
+    if (!name || lat === null || lng === null) return;
 
     this.savingCountry.set(true);
     const slug = name.toLowerCase().replace(/\s+/g, '-');
     const geoMapId = `new-${slug}-${Date.now()}`;
-    const lat = this.newCountryLat() ?? 0;
-    const lng = this.newCountryLng() ?? 0;
     this.countriesService
       .createCountry({ name, abbreviation: '', lat, lng, slug, geo_map_id: geoMapId })
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -348,11 +354,11 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
   confirmAddCity(fieldKey: string): void {
     const name = this.newCityName().trim();
     const countryId = this.newCityCountryId();
-    if (!name || !countryId) return;
+    const lat = this.newCityLat();
+    const lng = this.newCityLng();
+    if (!name || !countryId || lat === null || lng === null) return;
 
     this.savingCity.set(true);
-    const lat = this.newCityLat() ?? 0;
-    const lng = this.newCityLng() ?? 0;
     this.citiesService
       .createCity({ name, lat, lng, country_id: countryId })
       .pipe(takeUntilDestroyed(this.destroyRef))

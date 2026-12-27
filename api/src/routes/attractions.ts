@@ -1,4 +1,5 @@
 import { requireAdmin } from '../utils/authUtil';
+import { hasCoordinates } from '../utils/coordinates';
 import { Router, Request, Response } from 'express';
 import { attractionService } from '../services/attractionService';
 
@@ -116,7 +117,7 @@ router.post('/api/attractions', requireAdmin, async (req: Request, res: Response
   const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
     req.body;
 
-  if (!name || !country_id || !lat || !lng) {
+  if (!name || !country_id || !hasCoordinates(lat, lng)) {
     return res.status(400).json({
       error: 'Name, country_id, latitude, and longitude are required.',
     });
@@ -171,7 +172,7 @@ router.put('/api/attractions/:id', requireAdmin, async (req: Request, res: Respo
   const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
     req.body;
 
-  if (!name || !country_id || !lat || !lng) {
+  if (!name || !country_id || !hasCoordinates(lat, lng)) {
     return res.status(400).json({
       error: 'Name, country_id, latitude, and longitude are required.',
     });

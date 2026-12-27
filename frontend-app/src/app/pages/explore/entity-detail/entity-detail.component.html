@@ -265,15 +265,7 @@
           </span>
           <div class="detail-info">
             <span class="detail-label">Photos on Map</span>
-            <a
-              class="detail-link"
-              [routerLink]="photoMapLink()"
-              [queryParams]="
-                detail.entityType() === 'city'
-                  ? { city: toSlug(e.name) }
-                  : { attraction: toSlug(e.name) }
-              "
-            >
+            <a class="detail-link" [routerLink]="photoMapLink()" [queryParams]="photoMapQuery">
               View photos on map ↗
             </a>
           </div>
@@ -326,15 +318,7 @@
           </svg>
         </span>
         <h3>Photos</h3>
-        <a
-          class="photos-map-link"
-          [routerLink]="photoMapLink()"
-          [queryParams]="
-            detail.entityType() === 'city'
-              ? { city: toSlug(e.name) }
-              : { attraction: toSlug(e.name) }
-          "
-        >
+        <a class="photos-map-link" [routerLink]="photoMapLink()" [queryParams]="photoMapQuery">
           <svg
             xmlns="http://www.w3.org/2000/svg"
             width="14"

@@ -242,18 +242,13 @@ router.post('/api/tags/merge', requireAdmin, async (req: Request, res: Response)
       target = r.rows[0];
     } else if (toName) {
       const r = await client.query('SELECT id, name FROM tags WHERE name = $1', [toName]);
-      target = r.rows[0];
-      if (!target && createTarget) {
-        const ins = await client.query('INSERT INTO tags (name) VALUES ($1) RETURNING id, name', [
-          toName,
-        ]);
-        target = ins.rows[0];
-      }
+      // Created below, inside the transaction and never on a dry run.
+      target = r.rows[0] ?? (createTarget ? { id: null, name: toName } : undefined);
     }
     if (!target) return res.status(404).json({ error: 'Target tag not found' });
 
     const sId = source.id;
-    const tId = target.id;
+    let tId = target.id;
 
     if (sId === tId)
       return res.status(200).json({ message: 'Source and target are the same, nothing to do' });
@@ -280,6 +275,12 @@ router.post('/api/tags/merge', requireAdmin, async (req: Request, res: Response)
     // Perform transactional merge
     await client.query('BEGIN');
     try {
+      if (tId === null) {
+        const ins = await client.query('INSERT INTO tags (name) VALUES ($1) RETURNING id', [
+          toName,
+        ]);
+        tId = ins.rows[0].id;
+      }
       const moveRes = await client.query(
         `UPDATE photo_tags SET tag_id = $1 WHERE tag_id = $2 AND photo_id NOT IN (SELECT photo_id FROM photo_tags WHERE tag_id = $1)`,
         [tId, sId]

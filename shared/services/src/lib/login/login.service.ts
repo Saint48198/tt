@@ -15,6 +15,11 @@ export interface UserPayload {
   roles: string[];
 }
 
+interface TokenPayload extends UserPayload {
+  /** Expiry in seconds since 1970 */
+  exp?: number;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -70,7 +75,8 @@ export class AuthService {
     }
   }
 
-  private clearSession(): void {
+  /** Forget the current session. Use when the server no longer accepts it. */
+  clearSession(): void {
     localStorage.removeItem('auth_token');
     this.currentUserSubject.next(null);
   }
@@ -80,7 +86,12 @@ export class AuthService {
   }
 
   isAuthenticated(): boolean {
-    return !!this.getToken();
+    const token = this.getToken();
+    if (!token) return false;
+    const payload = this.decodeToken(token);
+    if (payload && !this.isExpired(payload)) return true;
+    this.clearSession();
+    return false;
   }
 
   hasRole(role: string): boolean {
@@ -96,11 +107,22 @@ export class AuthService {
   }
 
   private decodeAndSetUser(token: string): void {
+    const payload = this.decodeToken(token);
+    if (payload && !this.isExpired(payload)) this.currentUserSubject.next(payload);
+    else this.clearSession();
+  }
+
+  private decodeToken(token: string): TokenPayload | null {
     try {
-      const payload = JSON.parse(atob(token.split('.')[1])) as UserPayload;
-      this.currentUserSubject.next(payload);
+      // JWTs use the URL-safe base64 alphabet, which atob does not accept.
+      const encoded = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      return JSON.parse(atob(encoded)) as TokenPayload;
     } catch {
-      this.clearSession();
+      return null;
     }
+  }
+
+  private isExpired(payload: TokenPayload): boolean {
+    return payload.exp !== undefined && payload.exp * 1000 <= Date.now();
   }
 }

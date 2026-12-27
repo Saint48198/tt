@@ -14,9 +14,10 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe, DecimalPipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin, of, Subscription } from 'rxjs';
-import { filter, switchMap, catchError } from 'rxjs/operators';
+import { filter, map, switchMap, catchError } from 'rxjs/operators';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -43,6 +44,7 @@ import {
   BulkUploadDialogComponent,
   BulkUploadDialogResult,
 } from '../../components/bulk-upload-dialog/bulk-upload-dialog.component';
+import { uploadSummary } from '../../components/bulk-upload-dialog/upload-summary';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
 import { ImageLoaderComponent } from '@shared/components';
 import { PhotoMasonryDirective } from './photo-masonry.directive';
@@ -644,16 +646,12 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
     dialogRef
       .afterClosed()
       .pipe(
-        filter(
-          (
-            result
-          ): result is Required<Pick<BulkUploadDialogResult, 'images'>> & BulkUploadDialogResult =>
-            !!(result?.uploaded && result.images?.length)
-        ),
+        filter((result?: BulkUploadDialogResult) => !!result?.uploaded),
         switchMap((result) => {
-          const countryId = result.country_id ?? null;
-          const saveRequests = result.images.map((img) =>
-            this.photosService
+          const images = result?.images ?? [];
+          const saveRequests = images.map((img) => {
+            const filename = img.original_filename || 'Unnamed photo';
+            return this.photosService
               .addPhotoToDb({
                 photo_id: img.public_id,
                 url: img.secure_url || img.url,
@@ -661,37 +659,44 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
                 tags: img.exif?.keywords || [],
                 latitude: img.exif?.latitude ?? null,
                 longitude: img.exif?.longitude ?? null,
-                country_id: countryId,
+                country_id: result?.country_id ?? null,
                 created_date: img.exif?.created_date || null,
                 original_filename: img.original_filename || null,
+                content_hash: img.content_hash || null,
               })
               .pipe(
-                catchError((err) =>
-                  of({ duplicate: true, filename: img.original_filename, error: err?.error?.error })
+                map(() => ({ status: 'added' as const, filename, error: '' })),
+                catchError((err: HttpErrorResponse) =>
+                  of({
+                    status:
+                      err.error?.code === 'DUPLICATE_PHOTO'
+                        ? ('duplicate' as const)
+                        : ('failed' as const),
+                    filename,
+                    error: err.error?.error || 'Could not save the photo',
+                  })
                 )
-              )
+              );
+          });
+          return (saveRequests.length ? forkJoin(saveRequests) : of([])).pipe(
+            map((saved) => ({
+              added: saved.filter((r) => r.status === 'added').length,
+              duplicates: [
+                ...(result?.duplicates ?? []),
+                ...saved.filter((r) => r.status === 'duplicate'),
+              ].map((r) => r.filename),
+              failed: [...(result?.failed ?? []), ...saved.filter((r) => r.status === 'failed')],
+            }))
           );
-          return forkJoin(saveRequests);
         }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe({
-        next: (results) => {
-          const duplicates = results.filter(
-            (r): r is { duplicate: boolean; filename: string; error: string } =>
-              r !== null && typeof r === 'object' && 'duplicate' in r
-          );
-          if (duplicates.length > 0) {
-            const names = duplicates
-              .map((d) => d.filename)
-              .filter(Boolean)
-              .join(', ');
-            this.snackBar.open(
-              `${duplicates.length} duplicate${duplicates.length > 1 ? 's' : ''} skipped${names ? ': ' + names : ''}`,
-              'Close',
-              { duration: 6000 }
-            );
-          }
+        next: (outcome) => {
+          this.snackBar.open(uploadSummary(outcome), 'Close', {
+            duration: outcome.failed.length ? 15000 : 6000,
+            panelClass: outcome.failed.length ? 'error-snackbar' : undefined,
+          });
           this.loadPhotos();
         },
         error: () => this.loadPhotos(),

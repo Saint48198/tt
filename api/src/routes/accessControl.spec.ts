@@ -11,8 +11,11 @@ import roles from './roles';
 import photos from './photos';
 import session from './session';
 import { sessionService } from '../services/sessionService';
+import { DuplicateUserError, userService } from '../services/userService';
 
-jest.mock('../db', () => ({ db: { get: jest.fn(), all: jest.fn(), run: jest.fn() } }));
+jest.mock('../db', () => ({
+  db: { get: jest.fn(), all: jest.fn(), run: jest.fn(), pool: { connect: jest.fn() } },
+}));
 jest.mock('../services/photoService', () => ({
   photoService: {
     updatePhoto: jest.fn(),
@@ -75,6 +78,7 @@ function request(method: string, path: string, token?: string, body: object = {}
 
 it.each([
   'GET users',
+  'POST users',
   'GET users/2',
   'PUT users/2',
   'DELETE users/2',
@@ -234,5 +238,86 @@ it.each(['production', 'development'])(
       if (previous === undefined) delete process.env.NODE_ENV;
       else process.env.NODE_ENV = previous;
     }
+  }
+);
+
+describe('creating users', () => {
+  const valid = { username: 'new', email: 'new@example.test', password: 'Example!1234' };
+  let createUser: jest.SpyInstance;
+  beforeEach(() => {
+    createUser = jest.spyOn(userService, 'createUser').mockResolvedValue({ id: 9 });
+  });
+  afterEach(() => createUser.mockRestore());
+
+  it('creates a user and returns no credentials', async () => {
+    const response = await request('POST', 'users', adminToken, { ...valid, username: ' new ' });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ id: 9, message: 'User created successfully' });
+    expect(createUser).toHaveBeenCalledWith(expect.objectContaining({ username: 'new' }));
+  });
+
+  it.each([
+    ['username', ' '],
+    ['username', 'x'.repeat(256)],
+    ['email', 'not-an-email'],
+    ['password', 'short1!'],
+    ['password', 'onlyletters!!!!'],
+    ['password', 123456789012],
+  ])('rejects an invalid %s', async (field, value) => {
+    const response = await request('POST', 'users', adminToken, { ...valid, [field]: value });
+    expect(response.status).toBe(400);
+    expect(createUser).not.toHaveBeenCalled();
+  });
+
+  it('reports a duplicate username or email as a conflict', async () => {
+    createUser.mockRejectedValueOnce(new DuplicateUserError('email'));
+    const response = await request('POST', 'users', adminToken, valid);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('That email is already in use.');
+  });
+});
+
+describe('changing a password', () => {
+  const newPassword = 'Replacement!123';
+  const query = jest.fn();
+  beforeEach(() => {
+    query.mockReset().mockResolvedValue({ rowCount: 1 });
+    (db.pool.connect as jest.Mock).mockResolvedValue({ query, release: jest.fn() });
+    jest.spyOn(userService, 'getUserPasswordHash').mockResolvedValue('hash');
+    jest.spyOn(userService, 'verifyPassword').mockResolvedValue(true);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const revoked = () => query.mock.calls.find(([sql]) => /DELETE FROM user_tokens/.test(sql))?.[1];
+  const change = (id: number, token: string) =>
+    request('PUT', `users/${id}/password`, token, { currentPassword: 'old', newPassword });
+
+  it('signs out the other sessions and keeps the current one', async () => {
+    expect((await change(1, memberToken)).status).toBe(200);
+    expect(revoked()).toEqual(['1', memberToken]);
+    expect(query).toHaveBeenLastCalledWith('COMMIT');
+  });
+
+  it('signs out every session of a user whose password an administrator changes', async () => {
+    expect((await change(1, adminToken)).status).toBe(200);
+    expect(revoked()).toEqual(['1', null]);
+  });
+
+  it('keeps the old password when the sessions cannot be revoked', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('DELETE')) throw new Error('DB offline');
+    });
+    expect((await change(1, memberToken)).status).toBe(500);
+    expect(query).toHaveBeenLastCalledWith('ROLLBACK');
+  });
+});
+
+it.each(['country', 'state', 'city', 'attraction'])(
+  'returns no photos for an unknown %s on the map',
+  async (filter) => {
+    (db.get as jest.Mock).mockResolvedValueOnce(undefined);
+    const response = await request('GET', `photos/map?${filter}=nowhere`);
+    expect(await response.json()).toEqual({ photos: [] });
+    expect(photoService.getPhotosForMap).not.toHaveBeenCalled();
   }
 );

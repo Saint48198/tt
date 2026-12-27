@@ -1181,7 +1181,7 @@
           matInput
           type="number"
           [value]="newCountryLat()"
-          (input)="newCountryLat.set(+$any($event.target).value || null)"
+          (input)="newCountryLat.set(parseCoordinate($event))"
           placeholder="0"
         />
       </mat-form-field>
@@ -1191,7 +1191,7 @@
           matInput
           type="number"
           [value]="newCountryLng()"
-          (input)="newCountryLng.set(+$any($event.target).value || null)"
+          (input)="newCountryLng.set(parseCoordinate($event))"
           placeholder="0"
         />
       </mat-form-field>
@@ -1215,7 +1215,12 @@
         mat-raised-button
         color="primary"
         (click)="confirmAddCountry(fieldKey)"
-        [disabled]="savingCountry() || !newCountryName().trim()"
+        [disabled]="
+          savingCountry() ||
+          !newCountryName().trim() ||
+          newCountryLat() === null ||
+          newCountryLng() === null
+        "
       >
         @if (savingCountry()) {
           <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
@@ -1259,7 +1264,7 @@
           matInput
           type="number"
           [value]="newCityLat()"
-          (input)="newCityLat.set(+$any($event.target).value || null)"
+          (input)="newCityLat.set(parseCoordinate($event))"
           placeholder="0"
         />
       </mat-form-field>
@@ -1269,7 +1274,7 @@
           matInput
           type="number"
           [value]="newCityLng()"
-          (input)="newCityLng.set(+$any($event.target).value || null)"
+          (input)="newCityLng.set(parseCoordinate($event))"
           placeholder="0"
         />
       </mat-form-field>
@@ -1291,7 +1296,13 @@
         mat-raised-button
         color="primary"
         (click)="confirmAddCity(fieldKey)"
-        [disabled]="savingCity() || !newCityName().trim() || !newCityCountryId()"
+        [disabled]="
+          savingCity() ||
+          !newCityName().trim() ||
+          !newCityCountryId() ||
+          newCityLat() === null ||
+          newCityLng() === null
+        "
       >
         @if (savingCity()) {
           <mat-spinner diameter="18" class="button-spinner"></mat-spinner>

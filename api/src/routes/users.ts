@@ -1,11 +1,16 @@
-import { requireAdmin, requireOwnPassword, requireSelfOrAdmin } from '../utils/authUtil';
+import {
+  requestToken,
+  requireAdmin,
+  requireOwnPassword,
+  requireSelfOrAdmin,
+} from '../utils/authUtil';
 // api/src/routes/users.ts
 import { Router, Request, Response } from 'express';
 import formidable from 'formidable';
 import sharp from 'sharp';
 import fs from 'fs';
 import path from 'path';
-import { userService } from '../services/userService';
+import { DuplicateUserError, userService } from '../services/userService';
 import { handleApiError } from '../utils/errorHandler';
 
 const AVATARS_DIR = path.join(__dirname, '..', '..', 'uploads', 'avatars');
@@ -16,6 +21,8 @@ function isOwnAvatar(filename: string | undefined, id: string): filename is stri
     !!filename && /^avatar-\d+-\d+\.webp$/.test(filename) && filename.startsWith(`avatar-${id}-`)
   );
 }
+
+const ADMIN_PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!@#$%^&*])[A-Za-z\d!@#$%^&*]{12,}$/;
 
 const router = Router();
 
@@ -55,6 +62,54 @@ router.get('/api/users', requireAdmin, async (req: Request, res: Response) => {
     return res
       .status(error instanceof Error && message.includes('Invalid') ? 400 : 500)
       .json({ error: message });
+  }
+});
+
+// POST /api/users - Create a user
+router.post('/api/users', requireAdmin, async (req: Request, res: Response) => {
+  const body = req.body ?? {};
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+  const username = text(body.username);
+  const email = text(body.email);
+  const instagram = text(body.instagram);
+  const portfolio_url = text(body.portfolio_url);
+
+  if (!username || !email || !body.password) {
+    return res.status(400).json({ error: 'Username, email and password are required.' });
+  }
+  if (username.length > 255 || email.length > 255 || instagram.length > 255) {
+    return res
+      .status(400)
+      .json({ error: 'Username, email and Instagram must be 255 characters or less.' });
+  }
+  if (portfolio_url.length > 1000) {
+    return res.status(400).json({ error: 'Portfolio URL must be 1000 characters or less.' });
+  }
+  if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  if (typeof body.password !== 'string' || !ADMIN_PASSWORD_PATTERN.test(body.password)) {
+    return res.status(400).json({
+      error:
+        'Password must be at least 12 characters long and use only letters, numbers and !@#$%^&*, with at least one of each.',
+    });
+  }
+
+  try {
+    const { id } = await userService.createUser({
+      username,
+      email,
+      password: body.password,
+      instagram,
+      portfolio_url,
+    });
+    return res.status(201).json({ id, message: 'User created successfully' });
+  } catch (error) {
+    if (error instanceof DuplicateUserError) {
+      return res.status(409).json({ error: error.message, code: error.code });
+    }
+    console.error('Failed to create user:', error);
+    return res.status(500).json({ error: 'Failed to create user' });
   }
 });
 
@@ -161,16 +216,15 @@ router.put('/api/users/:id/password', requireSelfOrAdmin, async (req: Request, r
       return res.status(401).json({ error: 'Current password is incorrect' });
     }
 
-    const passwordRegex = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!@#$%^&*])[A-Za-z\d!@#$%^&*]{12,}$/;
-
-    if (!passwordRegex.test(newPassword)) {
+    if (!ADMIN_PASSWORD_PATTERN.test(newPassword)) {
       return res.status(400).json({
         error:
           'New password must be at least 12 characters long, include a number, a letter, and a special character.',
       });
     }
 
-    await userService.updateUserPassword(id, newPassword);
+    const isSelf = String(res.locals.actor.id) === id;
+    await userService.updateUserPassword(id, newPassword, isSelf ? requestToken(req) : undefined);
 
     return res.status(200).json({ message: 'Password updated successfully' });
   } catch (err: unknown) {
@@ -235,6 +289,7 @@ router.post('/api/users/:id/avatar', requireSelfOrAdmin, async (req: Request, re
     const outputPath = path.join(AVATARS_DIR, filename);
 
     await sharp(uploadedFile.filepath)
+      .rotate() // apply the EXIF orientation before the metadata is dropped
       .resize(256, 256, { fit: 'cover' })
       .webp({ quality: 85 })
       .toFile(outputPath);
@@ -344,7 +399,7 @@ router.post(
     }
 
     try {
-      await userService.changePassword(userId, currentPassword, newPassword);
+      await userService.changePassword(userId, currentPassword, newPassword, requestToken(req));
       return res.status(200).json({ message: 'Password changed successfully' });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Internal server error';

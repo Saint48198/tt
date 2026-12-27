@@ -144,7 +144,7 @@
     }
 
     <div class="file-previews">
-      @for (file of files(); track file.name; let i = $index) {
+      @for (file of files(); track file.id) {
         <div
           class="file-preview-card mat-elevation-z1"
           [class.file-error]="file.status === 'error'"
@@ -190,7 +190,7 @@
                 <span class="file-status-text error"> — {{ file.errorMessage || 'Error' }}</span>
               }
             </span>
-            @if (file.exif?.title || file.exif?.keywords?.length || file.exif?.latitude) {
+            @if (file.exif?.title || file.exif?.keywords?.length || file.exif?.latitude != null) {
               <div class="exif-badges">
                 @if (file.exif?.title) {
                   <span class="exif-badge" matTooltip="Title: {{ file.exif?.title }}">
@@ -230,7 +230,7 @@
           </div>
           <button
             mat-icon-button
-            (click)="removeFile(i); $event.stopPropagation()"
+            (click)="removeFile(file.id); $event.stopPropagation()"
             [disabled]="uploading()"
             matTooltip="Remove"
           >
@@ -253,9 +253,7 @@
     mat-flat-button
     color="primary"
     (click)="upload()"
-    [disabled]="
-      files().length === 0 || uploading() || detectingCountry() || processingStage() === 'reading'
-    "
+    [disabled]="files().length === 0 || uploading() || detectingCountry() || processing()"
   >
     @if (uploading()) {
       <span class="btn-content">
@@ -267,7 +265,7 @@
         <mat-spinner diameter="20" class="btn-spinner"></mat-spinner>
         Detecting Country...
       </span>
-    } @else if (processingStage() === 'reading') {
+    } @else if (processing()) {
       <span class="btn-content">
         <mat-spinner diameter="20" class="btn-spinner"></mat-spinner>
         Processing {{ filesProcessed() }}/{{ filesToProcess() }}…

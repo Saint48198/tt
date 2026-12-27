@@ -44,6 +44,19 @@ export class EntityDetailComponent {
     return this.detail.entityType() === 'city' ? 'city' : 'attr';
   }
 
+  /** Filters for the photo-map link. The country and state tell apart places that share a name. */
+  get photoMapQuery(): Record<string, string | undefined> {
+    const e = this.detail.entity();
+    if (!e) return {};
+    const country = e.country_name && this.toSlug(e.country_name);
+    if (this.detail.entityType() !== 'city') return { attraction: this.toSlug(e.name), country };
+    return {
+      city: this.toSlug(e.name),
+      country,
+      state: e.state_name && this.toSlug(e.state_name),
+    };
+  }
+
   // --- Helpers ---
 
   toSlug(name: string): string {

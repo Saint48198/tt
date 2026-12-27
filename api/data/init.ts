@@ -85,33 +85,6 @@ async function init() {
       );
     `);
 
-    // wish_list TABLE — future destinations the user wants to visit
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS wish_list (
-        id SERIAL PRIMARY KEY,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        type TEXT NOT NULL CHECK (type IN ('country', 'city', 'attraction')),
-        name TEXT NOT NULL,
-        country_id INTEGER,
-        city_id INTEGER,
-        attraction_id INTEGER,
-        notes TEXT,
-        priority INTEGER NOT NULL DEFAULT 0,
-        created_date TIMESTAMP DEFAULT NOW(),
-        updated_date TIMESTAMP DEFAULT NOW()
-      );
-    `);
-    await client.query(`
-      CREATE INDEX IF NOT EXISTS idx_wish_list_user ON wish_list (user_id);
-    `);
-    await client.query(`
-      CREATE INDEX IF NOT EXISTS idx_wish_list_type ON wish_list (type);
-    `);
-    await client.query(`
-      CREATE INDEX IF NOT EXISTS idx_wish_list_priority
-        ON wish_list (priority DESC, created_date DESC);
-    `);
-
     // states TABLE
     await client.query(`
       CREATE TABLE IF NOT EXISTS states (
@@ -257,6 +230,33 @@ async function init() {
       );
     `);
 
+    // wish_list TABLE — future destinations the user wants to visit
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS wish_list (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL CHECK (type IN ('country', 'city', 'attraction')),
+        name TEXT NOT NULL,
+        country_id INTEGER,
+        city_id INTEGER,
+        attraction_id INTEGER,
+        notes TEXT,
+        priority INTEGER NOT NULL DEFAULT 0,
+        created_date TIMESTAMP DEFAULT NOW(),
+        updated_date TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_wish_list_user ON wish_list (user_id);
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_wish_list_type ON wish_list (type);
+    `);
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_wish_list_priority
+        ON wish_list (priority DESC, created_date DESC);
+    `);
+
     // roles TABLE
     await client.query(`
       CREATE TABLE IF NOT EXISTS roles (
@@ -301,6 +301,7 @@ async function init() {
         latitude DOUBLE PRECISION,
         longitude DOUBLE PRECISION,
         original_filename TEXT,
+        content_hash TEXT,
         created_date TIMESTAMP DEFAULT NOW(),
         updated_date TIMESTAMP DEFAULT NOW(),
         disabled_date TIMESTAMP,
@@ -310,6 +311,15 @@ async function init() {
         FOREIGN KEY (state_id) REFERENCES states(id),
         FOREIGN KEY (country_id) REFERENCES countries(id)
       );
+    `);
+
+    await client.query(`
+      ALTER TABLE photos ADD COLUMN IF NOT EXISTS content_hash TEXT;
+    `);
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_photos_content_hash_unique
+        ON photos (content_hash)
+        WHERE disabled_date IS NULL AND content_hash IS NOT NULL;
     `);
 
     // tags TABLE
@@ -367,7 +377,8 @@ async function init() {
     `);
 
     // ── Triggers ──
-    // PostgreSQL triggers require a function + trigger pair
+    // PostgreSQL triggers require a function + trigger pair. A last_visited trigger only ever
+    // raises the stored date, because dates also come from photos and manual edits.
 
     // Trigger function: update country last_visited from attractions
     await client.query(`
@@ -375,12 +386,10 @@ async function init() {
       RETURNS TRIGGER AS $$
       BEGIN
         UPDATE countries
-        SET last_visited = (
-          SELECT MAX(last_visited)
-          FROM attractions
-          WHERE country_id = NEW.country_id
-        )
-        WHERE id = NEW.country_id;
+        SET last_visited = NEW.last_visited
+        WHERE id = NEW.country_id
+          AND NEW.last_visited IS NOT NULL
+          AND (last_visited IS NULL OR last_visited < NEW.last_visited);
         RETURN NEW;
       END;
       $$ LANGUAGE plpgsql;
@@ -399,12 +408,10 @@ async function init() {
       RETURNS TRIGGER AS $$
       BEGIN
         UPDATE countries
-        SET last_visited = (
-          SELECT MAX(last_visited)
-          FROM cities
-          WHERE country_id = NEW.country_id
-        )
-        WHERE id = NEW.country_id;
+        SET last_visited = NEW.last_visited
+        WHERE id = NEW.country_id
+          AND NEW.last_visited IS NOT NULL
+          AND (last_visited IS NULL OR last_visited < NEW.last_visited);
         RETURN NEW;
       END;
       $$ LANGUAGE plpgsql;
@@ -423,15 +430,10 @@ async function init() {
       RETURNS TRIGGER AS $$
       BEGIN
         UPDATE countries
-        SET last_visited = (
-          SELECT MAX(last_visited)
-          FROM (
-            SELECT last_visited FROM states WHERE country_id = NEW.country_id
-            UNION ALL
-            SELECT last_visited FROM cities WHERE country_id = NEW.country_id
-          ) sub
-        )
-        WHERE id = NEW.country_id;
+        SET last_visited = NEW.last_visited
+        WHERE id = NEW.country_id
+          AND NEW.last_visited IS NOT NULL
+          AND (last_visited IS NULL OR last_visited < NEW.last_visited);
         RETURN NEW;
       END;
       $$ LANGUAGE plpgsql;
@@ -450,15 +452,11 @@ async function init() {
       CREATE OR REPLACE FUNCTION update_state_last_visited_from_city()
       RETURNS TRIGGER AS $$
       BEGIN
-        IF NEW.state_id IS NOT NULL THEN
-          UPDATE states
-          SET last_visited = (
-            SELECT MAX(last_visited)
-            FROM cities
-            WHERE state_id = NEW.state_id
-          )
-          WHERE id = NEW.state_id;
-        END IF;
+        UPDATE states
+        SET last_visited = NEW.last_visited
+        WHERE id = NEW.state_id
+          AND NEW.last_visited IS NOT NULL
+          AND (last_visited IS NULL OR last_visited < NEW.last_visited);
         RETURN NEW;
       END;
       $$ LANGUAGE plpgsql;

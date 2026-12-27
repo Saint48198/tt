@@ -22,7 +22,7 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { finalize } from 'rxjs';
+import { catchError, finalize, map, of, switchMap } from 'rxjs';
 import { HasUnsavedChanges } from '@shared/services';
 import { UsersService } from '../../services/users.service';
 import { User } from '../../interfaces';
@@ -70,6 +70,8 @@ export class UserEditComponent implements OnInit, HasUnsavedChanges {
   showPasswordSection = signal(false);
   profileIconPreview = signal<string | null>(null);
   private saved = false;
+  /** Avatar chosen for a new user, uploaded once the account exists */
+  private pendingAvatar: File | null = null;
 
   @HostListener('window:beforeunload', ['$event'])
   onBeforeUnload(event: BeforeUnloadEvent): void {
@@ -131,7 +133,7 @@ export class UserEditComponent implements OnInit, HasUnsavedChanges {
           this.loading.set(false);
         },
         error: (err) => {
-          this.snackBar.open(err?.error?.message || 'Failed to load user', 'Close', {
+          this.snackBar.open(err?.error?.error || 'Failed to load user', 'Close', {
             duration: 5000,
             panelClass: 'error-snackbar',
           });
@@ -169,7 +171,7 @@ export class UserEditComponent implements OnInit, HasUnsavedChanges {
             this.router.navigate(['/users']);
           },
           error: (err) => {
-            this.snackBar.open(err?.error?.message || 'Failed to update user', 'Close', {
+            this.snackBar.open(err?.error?.error || 'Failed to update user', 'Close', {
               duration: 5000,
               panelClass: 'error-snackbar',
             });
@@ -181,6 +183,8 @@ export class UserEditComponent implements OnInit, HasUnsavedChanges {
         username: formValue.username,
         email: formValue.email,
         password: formValue.password,
+        instagram: formValue.instagram?.trim() || null,
+        portfolio_url: formValue.portfolio_url?.trim() || null,
       };
 
       if (!createPayload.password) {
@@ -192,17 +196,31 @@ export class UserEditComponent implements OnInit, HasUnsavedChanges {
 
       this.usersService
         .createUser(createPayload)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(
+          switchMap(({ id }) => {
+            if (!this.pendingAvatar || id === undefined) return of(true);
+            // The account exists now, so a failed avatar must not look like a failed creation.
+            return this.usersService.uploadAvatar(id, this.pendingAvatar).pipe(
+              map(() => true),
+              catchError(() => of(false))
+            );
+          }),
+          takeUntilDestroyed(this.destroyRef)
+        )
         .subscribe({
-          next: () => {
+          next: (avatarSaved) => {
             this.saved = true;
-            this.snackBar.open('User created successfully', 'Close', {
-              duration: 3000,
-            });
+            this.snackBar.open(
+              avatarSaved
+                ? 'User created successfully'
+                : 'User created, but the profile icon could not be uploaded',
+              'Close',
+              { duration: avatarSaved ? 3000 : 6000 }
+            );
             this.router.navigate(['/users']);
           },
           error: (err) => {
-            this.snackBar.open(err?.error?.message || 'Failed to create user', 'Close', {
+            this.snackBar.open(err?.error?.error || 'Failed to create user', 'Close', {
               duration: 5000,
               panelClass: 'error-snackbar',
             });
@@ -233,6 +251,8 @@ export class UserEditComponent implements OnInit, HasUnsavedChanges {
 
     if (!this.userId) {
       // For new users, show local preview (avatar will be uploaded after creation)
+      this.pendingAvatar = file;
+      input.value = '';
       const reader = new FileReader();
       reader.onload = () => {
         this.profileIconPreview.set(reader.result as string);
@@ -268,6 +288,7 @@ export class UserEditComponent implements OnInit, HasUnsavedChanges {
 
   removeAvatar(): void {
     if (!this.userId) {
+      this.pendingAvatar = null;
       this.profileIconPreview.set(null);
       return;
     }

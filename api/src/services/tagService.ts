@@ -362,7 +362,7 @@ class TagService {
     const query = `
       SELECT DISTINCT EXTRACT(YEAR FROM created_date)::int as year
       FROM photos
-      WHERE created_date IS NOT NULL
+      WHERE created_date IS NOT NULL AND disabled_date IS NULL
       ORDER BY year DESC
     `;
 
@@ -385,7 +385,7 @@ class TagService {
       SELECT DISTINCT c.id, c.name
       FROM countries c
       INNER JOIN photos p ON c.id = p.country_id
-      WHERE p.country_id IS NOT NULL
+      WHERE p.country_id IS NOT NULL AND p.disabled_date IS NULL
       ORDER BY c.name ASC
     `;
     const rows = await db.all<{ id: number; name: string }>(query);
@@ -402,7 +402,7 @@ class TagService {
       SELECT DISTINCT s.id, s.name
       FROM states s
       INNER JOIN photos p ON s.id = p.state_id
-      WHERE p.state_id IS NOT NULL
+      WHERE p.state_id IS NOT NULL AND p.disabled_date IS NULL
       ORDER BY s.name ASC
     `;
     const rows = await db.all<{ id: number; name: string }>(query);
@@ -419,7 +419,7 @@ class TagService {
       SELECT DISTINCT c.id, c.name
       FROM cities c
       INNER JOIN photos p ON c.id = p.city_id
-      WHERE p.city_id IS NOT NULL
+      WHERE p.city_id IS NOT NULL AND p.disabled_date IS NULL
       ORDER BY c.name ASC
     `;
     const rows = await db.all<{ id: number; name: string }>(query);
@@ -436,7 +436,7 @@ class TagService {
       SELECT DISTINCT a.id, a.name
       FROM attractions a
       INNER JOIN photos p ON a.id = p.attraction_id
-      WHERE p.attraction_id IS NOT NULL
+      WHERE p.attraction_id IS NOT NULL AND p.disabled_date IS NULL
       ORDER BY a.name ASC
     `;
     const rows = await db.all<{ id: number; name: string }>(query);
@@ -455,7 +455,7 @@ class TagService {
   ): Promise<{ tags: Array<{ tag: string; count: number }> }> {
     await this.ensureTable();
 
-    let query = `SELECT t.name, COUNT(pt.photo_id) as count
+    let query = `SELECT t.name, COUNT(p.id) as count
        FROM tags t`;
 
     const conditions: string[] = [];
@@ -465,7 +465,7 @@ class TagService {
 
     if (hasFilters) {
       query += ` INNER JOIN photo_tags pt ON pt.tag_id = t.id
-       INNER JOIN photos p ON pt.photo_id = p.id`;
+       INNER JOIN photos p ON pt.photo_id = p.id AND p.disabled_date IS NULL`;
 
       if (year) {
         params.push(year);
@@ -488,7 +488,8 @@ class TagService {
         conditions.push(`p.attraction_id = $${params.length}`);
       }
     } else {
-      query += ` LEFT JOIN photo_tags pt ON pt.tag_id = t.id`;
+      query += ` LEFT JOIN photo_tags pt ON pt.tag_id = t.id
+       LEFT JOIN photos p ON pt.photo_id = p.id AND p.disabled_date IS NULL`;
     }
 
     if (conditions.length > 0) {

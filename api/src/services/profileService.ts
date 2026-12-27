@@ -52,6 +52,7 @@ class ProfileService {
        LEFT JOIN attractions a ON p.attraction_id = a.id
        JOIN countries c ON c.id = COALESCE(ci.country_id, a.country_id)
        WHERE p.user_id = $1
+         AND p.disabled_date IS NULL
          AND c.disabled_date IS NULL
        ORDER BY c.name`,
       [user.id]

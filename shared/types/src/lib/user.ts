@@ -34,6 +34,8 @@ export interface CreateUserRequest {
   username: string;
   email: string;
   password: string;
+  instagram?: string | null;
+  portfolio_url?: string | null;
 }
 
 export interface UpdateUserRequest {

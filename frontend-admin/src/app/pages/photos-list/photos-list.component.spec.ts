@@ -1,10 +1,11 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { AdminPhoto, AllPhotosResponse } from '@shared/types';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttractionsService } from '../../services/attractions.service';
 import { CitiesService } from '../../services/cities.service';
@@ -41,9 +42,10 @@ function response(photos: AdminPhoto[], total = 101): AllPhotosResponse {
 
 describe('Photos list sorting and editing', () => {
   const getAllPhotos = vi.fn<PhotosService['getAllPhotos']>();
+  const addPhotoToDb = vi.fn();
   const scrollIntoView = vi.fn();
   let onIntersection: IntersectionObserverCallback;
-  let dialogClosed: Subject<{ updated: boolean }>;
+  let dialogClosed: Subject<object>;
 
   beforeEach(() => {
     getAllPhotos.mockReset();
@@ -81,7 +83,7 @@ describe('Photos list sorting and editing', () => {
             },
           },
         },
-        { provide: PhotosService, useValue: { getAllPhotos } },
+        { provide: PhotosService, useValue: { getAllPhotos, addPhotoToDb } },
         { provide: StatesService, useValue: { getAllStates: () => of({ states: [] }) } },
         { provide: CitiesService, useValue: { getAllCities: () => of({ cities: [] }) } },
         {
@@ -202,6 +204,31 @@ describe('Photos list sorting and editing', () => {
     ).toEqual(positions);
     expect(cards()[3].style.transform).toBe('translate(216px, 252px)');
     expect(host.style.height).toBe('362px');
+  });
+
+  it('reports a photo that could not be saved as an error, not as a duplicate', () => {
+    getAllPhotos.mockReturnValue(of(response([])));
+    const failure = (status: number, error: object) =>
+      throwError(() => new HttpErrorResponse({ status, error }));
+    addPhotoToDb
+      .mockReturnValueOnce(of({ id: 1 }))
+      .mockReturnValueOnce(failure(409, { code: 'DUPLICATE_PHOTO' }))
+      .mockReturnValueOnce(failure(500, { error: 'DB offline' }));
+    const fixture = TestBed.createComponent(PhotosListComponent);
+    fixture.detectChanges();
+    const snackBar = fixture.debugElement.injector.get(MatSnackBar);
+    const open = vi.spyOn(snackBar, 'open').mockReturnValue(undefined as never);
+
+    fixture.componentInstance.openUploadDialog();
+    dialogClosed.next({
+      uploaded: true,
+      images: ['a.jpg', 'b.jpg', 'c.jpg'].map((original_filename) => ({ original_filename })),
+      duplicates: [],
+      failed: [],
+    });
+    expect(open.mock.calls[0][0]).toBe(
+      '1 photo added. 1 duplicate skipped, already in the library: b.jpg. 1 photo failed: c.jpg (DB offline)'
+    );
   });
 
   it('keeps the current page size and sort when refreshing list view after an edit', () => {

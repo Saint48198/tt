@@ -8,8 +8,9 @@ import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
 import ExifReader from 'exifreader';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { db } from '../db';
+import { hasCoordinates } from '../utils/coordinates';
 
 // --- Interfaces (unchanged public contract) ---
 
@@ -49,15 +50,12 @@ interface UploadPhotosRequest {
   title?: string;
   description?: string;
   country?: string;
-  clientExifData?: Array<{
-    title?: string;
-    keywords?: string[];
-    latitude?: number;
-    longitude?: number;
-    created_date?: string;
-  }>;
+  clientExifData?: Array<ExifMetadata & { content_hash?: string }>;
 }
 interface UploadedPhoto {
+  /** Position of the file in the request */
+  index: number;
+  content_hash: string;
   public_id: string;
   secure_url: string;
   url: string;
@@ -70,6 +68,13 @@ interface ExifMetadata {
   latitude?: number;
   longitude?: number;
   created_date?: string;
+}
+interface SkippedUpload {
+  index: number;
+  filename: string;
+}
+interface FailedUpload extends SkippedUpload {
+  error: string;
 }
 interface RemovePhotoRequest {
   entityType: string;
@@ -101,6 +106,9 @@ interface PhotoItem {
   tags?: string[];
   latitude?: number | null;
   longitude?: number | null;
+  created_date?: string | null;
+  original_filename?: string | null;
+  content_hash?: string | null;
 }
 interface BulkAddPhotosRequest {
   entityType: string;
@@ -133,6 +141,16 @@ interface PhotosByEntityResponse {
   total: number;
   page: number;
   limit: number;
+}
+
+const CONTENT_HASH_INDEX = 'idx_photos_content_hash_unique';
+
+export class DuplicatePhotoError extends Error {
+  public readonly code = 'DUPLICATE_PHOTO';
+  constructor() {
+    super('This photo is already in the library.');
+    this.name = 'DuplicatePhotoError';
+  }
 }
 
 class PhotoService {
@@ -451,6 +469,7 @@ class PhotoService {
     tags?: string[];
     created_date?: string | null;
     original_filename?: string | null;
+    content_hash?: string | null;
   }): Promise<{ id: number }> {
     await this.ensureTable();
     const {
@@ -464,20 +483,10 @@ class PhotoService {
       country_id,
       created_date,
       original_filename,
+      content_hash,
     } = params;
     let { state_id } = params;
     if (!photo_id || !url) throw new Error('Missing required fields: photo_id and url.');
-
-    // Check for duplicate by original_filename
-    if (original_filename) {
-      const existing = await db.get<{ id: number }>(
-        'SELECT id FROM photos WHERE original_filename = $1 AND disabled_date IS NULL',
-        [original_filename]
-      );
-      if (existing) {
-        throw new Error(`DUPLICATE: A photo with filename "${original_filename}" already exists.`);
-      }
-    }
 
     let userId = params.user_id;
     if (userId) {
@@ -543,23 +552,32 @@ class PhotoService {
       if (!attractionExists) throw new Error(`Attraction with id ${attraction_id} not found.`);
     }
 
-    const result = await db.run(
-      `INSERT INTO photos (photo_id, url, user_id, city_id, attraction_id, caption, latitude, longitude, country_id, state_id, created_date, original_filename) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-      [
-        photo_id,
-        url,
-        userId,
-        city_id ?? null,
-        attraction_id ?? null,
-        caption ?? null,
-        latitude ?? null,
-        longitude ?? null,
-        resolvedCountryId,
-        state_id ?? null,
-        created_date ?? new Date().toISOString(),
-        original_filename ?? null,
-      ]
-    );
+    let result;
+    try {
+      result = await db.run(
+        `INSERT INTO photos (photo_id, url, user_id, city_id, attraction_id, caption, latitude, longitude, country_id, state_id, created_date, original_filename, content_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+        [
+          photo_id,
+          url,
+          userId,
+          city_id ?? null,
+          attraction_id ?? null,
+          caption ?? null,
+          latitude ?? null,
+          longitude ?? null,
+          resolvedCountryId,
+          state_id ?? null,
+          created_date ?? new Date().toISOString(),
+          original_filename ?? null,
+          content_hash ?? null,
+        ]
+      );
+    } catch (error) {
+      if ((error as { constraint?: string })?.constraint === CONTENT_HASH_INDEX) {
+        throw new DuplicatePhotoError();
+      }
+      throw error;
+    }
     const newId = result.rows[0].id;
 
     if (params.tags && params.tags.length > 0) {
@@ -578,7 +596,9 @@ class PhotoService {
     return { id: newId };
   }
 
-  public async bulkAddPhotos(request: BulkAddPhotosRequest): Promise<{ success: boolean }> {
+  public async bulkAddPhotos(
+    request: BulkAddPhotosRequest
+  ): Promise<{ success: boolean; duplicates: string[] }> {
     const { entityType, entityId, photos, userId } = request;
     if (!['cities', 'attractions'].includes(entityType))
       throw new Error('Invalid entityType. Must be "cities" or "attractions".');
@@ -596,24 +616,32 @@ class PhotoService {
 
     await this.ensureTable();
 
+    const duplicates: string[] = [];
     const client = await db.pool.connect();
     try {
       await client.query('BEGIN');
       for (const photo of photos) {
         const insertResult = await client.query(
-          `INSERT INTO photos (photo_id, url, user_id, ${entityColumn}, caption, latitude, longitude, country_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+          `INSERT INTO photos (photo_id, url, user_id, ${entityColumn}, caption, latitude, longitude, country_id, created_date, original_filename, content_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING id`,
           [
             photo.photo_id,
             photo.url,
             userId,
             entityId,
             photo.caption || null,
-            photo.latitude || null,
-            photo.longitude || null,
+            photo.latitude ?? null,
+            photo.longitude ?? null,
             countryId,
+            photo.created_date || new Date().toISOString(),
+            photo.original_filename || null,
+            photo.content_hash || null,
           ]
         );
-        if (photo.tags && photo.tags.length > 0 && insertResult.rows[0]?.id) {
+        if (insertResult.rows.length === 0) {
+          duplicates.push(photo.original_filename || photo.photo_id);
+          continue;
+        }
+        if (photo.tags && photo.tags.length > 0) {
           const photoDbId = insertResult.rows[0].id;
           const uniqueTags = [
             ...new Set(photo.tags.map((t) => t.trim().toLowerCase()).filter(Boolean)),
@@ -639,7 +667,7 @@ class PhotoService {
     } finally {
       client.release();
     }
-    return { success: true };
+    return { success: true, duplicates };
   }
 
   public async bulkRemovePhotos(request: BulkRemovePhotosRequest): Promise<{ success: boolean }> {
@@ -993,8 +1021,12 @@ class PhotoService {
       if (!fs.existsSync(filePath)) throw new Error('File not found for optimization.');
       const imgMeta = await sharp(filePath).metadata();
       const format: keyof sharp.FormatEnum = imgMeta.format === 'png' ? 'png' : 'jpeg';
-      const width = imgMeta.width && imgMeta.width > 2000 ? 2000 : undefined;
-      await sharp(filePath).resize(width).toFormat(format, { quality: 80 }).toFile(outputPath);
+      // Apply the EXIF orientation first: it is lost with the rest of the metadata.
+      await sharp(filePath)
+        .rotate()
+        .resize({ width: 2000, withoutEnlargement: true })
+        .toFormat(format, { quality: 80 })
+        .toFile(outputPath);
       return outputPath;
     } catch (error) {
       console.error('Image optimization failed:', error);
@@ -1002,17 +1034,83 @@ class PhotoService {
     }
   }
 
-  public async uploadPhotos(
-    request: UploadPhotosRequest
-  ): Promise<{ success: boolean; images: UploadedPhoto[] }> {
-    const { files, tags: tagsRaw, title = '', description = '', country, clientExifData } = request;
+  /**
+   * Find a stored photo with the same content. Photos saved before content hashes existed are
+   * matched on filename plus capture date, because a filename alone is reused by cameras.
+   */
+  private async isDuplicate(
+    contentHash: string,
+    filename: string,
+    dateTaken?: string
+  ): Promise<boolean> {
+    const existing = await db.get<{ id: number }>(
+      `SELECT id FROM photos
+       WHERE disabled_date IS NULL
+         AND (content_hash = $1
+              OR (content_hash IS NULL AND original_filename = $2
+                  AND created_date = $3::timestamp))
+       LIMIT 1`,
+      [contentHash, filename, dateTaken ?? null]
+    );
+    return !!existing;
+  }
+
+  /**
+   * Upload files one at a time. A duplicate or a failed file is reported and does not stop the
+   * others. Throws only when nothing was uploaded and at least one file failed.
+   */
+  public async uploadPhotos(request: UploadPhotosRequest): Promise<{
+    success: boolean;
+    images: UploadedPhoto[];
+    duplicates: SkippedUpload[];
+    failed: FailedUpload[];
+  }> {
+    const { files } = request;
     if (!files || files.length === 0) throw new Error('No files provided for upload');
 
-    const uploadResults: UploadedPhoto[] = [];
+    const images: UploadedPhoto[] = [];
+    const duplicates: SkippedUpload[] = [];
+    const failed: FailedUpload[] = [];
+    const uploadedHashes = new Set<string>();
 
     // Process files sequentially to avoid memory/sharp concurrency issues
     for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+      const filename = files[i].originalFilename || files[i].newFilename;
+      try {
+        const image = await this.uploadPhoto(request, i, uploadedHashes);
+        if (image) {
+          images.push(image);
+          uploadedHashes.add(image.content_hash);
+        } else {
+          duplicates.push({ index: i, filename });
+        }
+      } catch (error) {
+        console.error(`[photoService] ✖ file ${i + 1}/${files.length} failed:`, error);
+        const message = error instanceof Error ? error.message : 'Upload failed';
+        failed.push({ index: i, filename, error: message });
+      }
+    }
+
+    if (images.length === 0 && duplicates.length === 0) throw new Error(failed[0].error);
+
+    console.log(
+      `[photoService] ✔ uploadPhotos complete — ${images.length} uploaded, ${duplicates.length} duplicate(s), ${failed.length} failed`
+    );
+    return { success: failed.length === 0, images, duplicates, failed };
+  }
+
+  /** Upload one file of the request. Returns null when it is a duplicate. */
+  private async uploadPhoto(
+    request: UploadPhotosRequest,
+    i: number,
+    uploadedHashes: Set<string>
+  ): Promise<UploadedPhoto | null> {
+    const { files, tags: tagsRaw, title = '', description = '', country, clientExifData } = request;
+    const file = files[i];
+    const optimizedPath = `/tmp/optimized-${file.newFilename}`;
+    let finalPath = file.filepath;
+
+    try {
       console.log(
         `[photoService] ▶ file ${i + 1}/${files.length} — ${file.newFilename} path=${file.filepath}`
       );
@@ -1060,6 +1158,20 @@ class PhotoService {
         created_date: serverExif.created_date || clientExif.created_date || undefined,
       };
       const dateTaken = exif.created_date;
+      const originalFilename = file.originalFilename || file.newFilename;
+
+      // The browser hashes the original file before resizing it.
+      const contentHash = /^[0-9a-f]{64}$/.test(clientExif.content_hash ?? '')
+        ? (clientExif.content_hash as string)
+        : createHash('sha256').update(fs.readFileSync(file.filepath)).digest('hex');
+      if (
+        uploadedHashes.has(contentHash) ||
+        (await this.isDuplicate(contentHash, originalFilename, dateTaken))
+      ) {
+        console.log(`[photoService]   duplicate, skipping upload`);
+        return null;
+      }
+
       console.log(
         '[EXIF] Merged metadata for',
         file.newFilename,
@@ -1078,77 +1190,66 @@ class PhotoService {
       const exifTags = exif.keywords || [];
       const mergedTags = [...new Set([...userTags, ...exifTags])];
 
-      const optimizedPath = `/tmp/optimized-${file.newFilename}`;
-      let finalPath = file.filepath;
+      // Optimize image with an upper bound so malformed images do not block the request.
+      console.log(`[photoService]   stage=optimize`);
+      finalPath = await this.withTimeout('Image optimization', IMAGE_OPTIMIZATION_TIMEOUT_MS, () =>
+        this.optimizeImage(file.filepath, optimizedPath)
+      );
+      console.log(`[photoService]   stage=optimize done finalPath=${finalPath}`);
 
+      // Determine format and content type
+      console.log(`[photoService]   stage=sharp-metadata`);
+      const imgMeta = await this.withTimeout('Image metadata read', IMAGE_METADATA_TIMEOUT_MS, () =>
+        sharp(finalPath)
+          .metadata()
+          .catch(() => ({ format: 'jpeg' as const }))
+      );
+      console.log(`[photoService]   stage=sharp-metadata done format=${imgMeta.format}`);
+      const format = imgMeta.format === 'png' ? 'png' : 'jpeg';
+      const contentType = format === 'png' ? 'image/png' : 'image/jpeg';
+      const ext = format === 'png' ? 'png' : 'jpg';
+
+      // Build S3 key with country folder structure
+      const s3Key = this.buildS3Key(ext, country);
+
+      // Upload to S3
+      console.log(`[photoService]   stage=s3-upload key=${s3Key}`);
+      await this.uploadToS3(finalPath, s3Key, contentType);
+      console.log(`[photoService]   stage=s3-upload done`);
+
+      // Generate public URL for immediate use
+      const publicUrl = this.getPublicUrl(s3Key);
+
+      console.log(`[photoService]   ✔ file ${i + 1}/${files.length} complete url=${publicUrl}`);
+      return {
+        index: i,
+        content_hash: contentHash,
+        public_id: s3Key,
+        secure_url: publicUrl,
+        url: publicUrl,
+        format,
+        created_at: new Date().toISOString(),
+        created_date: dateTaken || new Date().toISOString(),
+        original_filename: originalFilename,
+        tags: mergedTags,
+        context: { custom: { caption: effectiveTitle, alt: description } },
+        exif,
+      };
+    } finally {
+      // Always clean temp files, including timeout/error paths.
       try {
-        // Optimize image with an upper bound so malformed images do not block the request.
-        console.log(`[photoService]   stage=optimize`);
-        finalPath = await this.withTimeout(
-          'Image optimization',
-          IMAGE_OPTIMIZATION_TIMEOUT_MS,
-          () => this.optimizeImage(file.filepath, optimizedPath)
-        );
-        console.log(`[photoService]   stage=optimize done finalPath=${finalPath}`);
-
-        // Determine format and content type
-        console.log(`[photoService]   stage=sharp-metadata`);
-        const imgMeta = await this.withTimeout(
-          'Image metadata read',
-          IMAGE_METADATA_TIMEOUT_MS,
-          () =>
-            sharp(finalPath)
-              .metadata()
-              .catch(() => ({ format: 'jpeg' as const }))
-        );
-        console.log(`[photoService]   stage=sharp-metadata done format=${imgMeta.format}`);
-        const format = imgMeta.format === 'png' ? 'png' : 'jpeg';
-        const contentType = format === 'png' ? 'image/png' : 'image/jpeg';
-        const ext = format === 'png' ? 'png' : 'jpg';
-
-        // Build S3 key with country folder structure
-        const s3Key = this.buildS3Key(ext, country);
-
-        // Upload to S3
-        console.log(`[photoService]   stage=s3-upload key=${s3Key}`);
-        await this.uploadToS3(finalPath, s3Key, contentType);
-        console.log(`[photoService]   stage=s3-upload done`);
-
-        // Generate public URL for immediate use
-        const publicUrl = this.getPublicUrl(s3Key);
-
-        uploadResults.push({
-          public_id: s3Key,
-          secure_url: publicUrl,
-          url: publicUrl,
-          format,
-          created_at: new Date().toISOString(),
-          created_date: dateTaken || new Date().toISOString(),
-          original_filename: file.originalFilename || file.newFilename,
-          tags: mergedTags,
-          context: { custom: { caption: effectiveTitle, alt: description } },
-          exif,
-        });
-        console.log(`[photoService]   ✔ file ${i + 1}/${files.length} complete url=${publicUrl}`);
-      } finally {
-        // Always clean temp files, including timeout/error paths.
+        fs.unlinkSync(file.filepath);
+      } catch {
+        console.warn('[photoService] Failed to delete temp file:', file.filepath);
+      }
+      if (finalPath !== file.filepath) {
         try {
-          fs.unlinkSync(file.filepath);
+          fs.unlinkSync(finalPath);
         } catch {
-          console.warn('[photoService] Failed to delete temp file:', file.filepath);
-        }
-        if (finalPath !== file.filepath) {
-          try {
-            fs.unlinkSync(finalPath);
-          } catch {
-            console.warn('[photoService] Failed to delete optimized file:', finalPath);
-          }
+          console.warn('[photoService] Failed to delete optimized file:', finalPath);
         }
       }
     }
-
-    console.log(`[photoService] ✔ uploadPhotos complete — ${uploadResults.length} image(s)`);
-    return { success: true, images: uploadResults };
   }
 
   public async getTagsForPhoto(photoId: number): Promise<string[]> {
@@ -1224,28 +1325,10 @@ class PhotoService {
       params.push(stateId);
     }
 
-    let move: { originalKey: string; newKey: string } | undefined;
-    if (countryId !== undefined) {
-      setClauses.push(`country_id = $${idx++}`);
-      params.push(countryId);
-
-      if (countryId != null) {
-        const photo = await db.get<{ photo_id: string; name: string }>(
-          'SELECT p.photo_id, c.name FROM photos p JOIN countries c ON c.id = $2 WHERE p.id = $1',
-          [photoId, countryId]
-        );
-        if (photo?.photo_id && photo.name) {
-          const ext = path.extname(photo.photo_id).slice(1) || 'jpg';
-          const newKey = this.buildS3Key(ext, photo.name);
-          await this.copyS3Object(photo.photo_id, newKey);
-          move = { originalKey: photo.photo_id, newKey };
-          setClauses.push(`photo_id = $${idx++}`, `url = $${idx++}`);
-          params.push(newKey, this.getPublicUrl(newKey));
-        }
-      }
-    } else if (cityId !== undefined || attractionId !== undefined) {
-      // Resolve country_id from city or attraction when not explicitly provided
-      let resolvedCountryId: number | null = null;
+    let resolvedCountryId = countryId;
+    if (countryId == null && (cityId || attractionId || countryId === undefined)) {
+      // Resolve country_id from city or attraction when it is missing or empty
+      if (cityId !== undefined || attractionId !== undefined) resolvedCountryId = null;
       const effectiveCityId = cityId !== undefined ? cityId : null;
       const effectiveAttractionId = attractionId !== undefined ? attractionId : null;
       if (effectiveCityId) {
@@ -1278,8 +1361,27 @@ class PhotoService {
           params.push(attr.state_id);
         }
       }
+    }
+
+    let move: { originalKey: string; newKey: string } | undefined;
+    if (resolvedCountryId !== undefined) {
       setClauses.push(`country_id = $${idx++}`);
       params.push(resolvedCountryId);
+    }
+    if (resolvedCountryId != null) {
+      const photo = await db.get<{ photo_id: string; country_id: number | null; name: string }>(
+        'SELECT p.photo_id, p.country_id, c.name FROM photos p JOIN countries c ON c.id = $2 WHERE p.id = $1',
+        [photoId, resolvedCountryId]
+      );
+      // S3 keys are grouped by country, so only a new country moves the file.
+      if (photo?.photo_id && photo.name && photo.country_id !== Number(resolvedCountryId)) {
+        const ext = path.extname(photo.photo_id).slice(1) || 'jpg';
+        const newKey = this.buildS3Key(ext, photo.name);
+        await this.copyS3Object(photo.photo_id, newKey);
+        move = { originalKey: photo.photo_id, newKey };
+        setClauses.push(`photo_id = $${idx++}`, `url = $${idx++}`);
+        params.push(newKey, this.getPublicUrl(newKey));
+      }
     }
 
     let condition = `id = $${idx++}`;
@@ -1309,7 +1411,13 @@ class PhotoService {
     }
 
     // After saving, update last_visited for any linked entities using the photo's capture date
-    await this.updateLastVisitedFromPhoto(photoId, cityId, attractionId, stateId, countryId);
+    await this.updateLastVisitedFromPhoto(
+      photoId,
+      cityId,
+      attractionId,
+      stateId,
+      resolvedCountryId
+    );
 
     return { success: true };
   }
@@ -1395,6 +1503,8 @@ class PhotoService {
       `SELECT p.id, p.url, p.user_id, p.city_id, p.attraction_id, p.caption, p.created_at, p.photo_id,
               p.latitude, p.longitude, p.created_date, p.updated_date, p.disabled_date, p.country_id, p.state_id,
               p.original_filename,
+              ARRAY(SELECT t.name FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id
+                    WHERE pt.photo_id = p.id ORDER BY t.name) AS tags,
               c.name as city_name, a.name as attraction_name, s.name as state_name, co.name as country_name
        FROM photos p
        LEFT JOIN cities c ON p.city_id = c.id
@@ -1414,8 +1524,8 @@ class PhotoService {
         caption: row.caption,
         created_at: row.created_at,
         photo_id: row.photo_id,
-        latitude: row.latitude || null,
-        longitude: row.longitude || null,
+        latitude: row.latitude ?? null,
+        longitude: row.longitude ?? null,
         created_date: row.created_date,
         updated_date: row.updated_date,
         disabled_date: row.disabled_date,
@@ -1431,7 +1541,7 @@ class PhotoService {
         entity_type: row.city_id ? 'cities' : row.attraction_id ? 'attractions' : null,
         entity_id: row.city_id || row.attraction_id || null,
         entity_name: row.city_name || row.attraction_name || null,
-        tags: await this.getTagsForPhoto(row.id),
+        tags: row.tags,
         source: 'database' as const,
       });
     }
@@ -1614,9 +1724,13 @@ class PhotoService {
     const result = [];
     for (const row of rows) {
       // Resolve lat/lng: prefer photo's own coordinates, fallback to city, then attraction
-      const lat = row.photo_lat || row.city_lat || row.attraction_lat;
-      const lng = row.photo_lng || row.city_lng || row.attraction_lng;
-      if (!lat || !lng) continue; // skip photos without any location
+      const position = [
+        [row.photo_lat, row.photo_lng],
+        [row.city_lat, row.city_lng],
+        [row.attraction_lat, row.attraction_lng],
+      ].find(([lat, lng]) => hasCoordinates(lat, lng) && (lat !== 0 || lng !== 0));
+      if (!position) continue; // skip photos without any location (0,0 was a placeholder)
+      const [lat, lng] = position;
       const url = row.photo_id ? this.getPublicUrl(row.photo_id) : row.url;
       result.push({
         id: row.id,

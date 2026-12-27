@@ -20,6 +20,14 @@ interface ListUsersOptions {
   includeDisabled?: boolean;
 }
 
+export class DuplicateUserError extends Error {
+  public readonly code = 'DUPLICATE_USER';
+  constructor(field: 'username' | 'email') {
+    super(`That ${field} is already in use.`);
+    this.name = 'DuplicateUserError';
+  }
+}
+
 class UserService {
   private static instance: UserService;
   private constructor() {}
@@ -97,7 +105,46 @@ class UserService {
   }
 
   /**
-   * Update a user
+   * Create a user. Throws DuplicateUserError when the username or email is taken, including by
+   * a deactivated account, because both columns are unique.
+   */
+  public async createUser(data: {
+    username: string;
+    email: string;
+    password: string;
+    instagram?: string | null;
+    portfolio_url?: string | null;
+  }): Promise<{ id: number }> {
+    const { username, email, password, instagram, portfolio_url } = data;
+    // Usernames appear in URLs and are looked up without regard to case.
+    const existing = await db.get<{ same_username: boolean }>(
+      `SELECT LOWER(username) = LOWER($1) AS same_username FROM users
+       WHERE LOWER(username) = LOWER($1) OR LOWER(email) = LOWER($2)
+       ORDER BY same_username DESC LIMIT 1`,
+      [username, email]
+    );
+    if (existing) throw new DuplicateUserError(existing.same_username ? 'username' : 'email');
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    try {
+      const result = await db.run(
+        `INSERT INTO users (username, email, password_hash, instagram, portfolio_url)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [username, email, passwordHash, instagram || null, portfolio_url || null]
+      );
+      return { id: result.rows[0].id };
+    } catch (error) {
+      const { code, constraint } = error as { code?: string; constraint?: string };
+      if (code === '23505') {
+        throw new DuplicateUserError(constraint?.includes('email') ? 'email' : 'username');
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Update a user. The profile fields change only when their key is present, so that an empty
+   * value clears them.
    */
   public async updateUser(
     id: number | string,
@@ -110,20 +157,21 @@ class UserService {
     }
   ): Promise<{ success: boolean; changes: number }> {
     const { username, email } = updates;
-    const hasProfileIcon = 'profile_icon' in updates;
-    const profileIconValue = hasProfileIcon ? updates.profile_icon || null : undefined;
     const result = await db.run(
       `UPDATE users SET username = COALESCE($1, username), email = COALESCE($2, email),
        profile_icon = CASE WHEN $3::boolean THEN $4 ELSE profile_icon END,
-       instagram = COALESCE($5, instagram), portfolio_url = COALESCE($6, portfolio_url)
-       WHERE id = $7`,
+       instagram = CASE WHEN $5::boolean THEN $6 ELSE instagram END,
+       portfolio_url = CASE WHEN $7::boolean THEN $8 ELSE portfolio_url END
+       WHERE id = $9`,
       [
         username,
         email,
-        hasProfileIcon,
-        profileIconValue,
-        updates.instagram,
-        updates.portfolio_url,
+        updates.profile_icon !== undefined,
+        updates.profile_icon || null,
+        updates.instagram !== undefined,
+        updates.instagram || null,
+        updates.portfolio_url !== undefined,
+        updates.portfolio_url || null,
         id,
       ]
     );
@@ -153,11 +201,32 @@ class UserService {
   }
 
   /**
-   * Update user password
+   * Update a user's password and sign out their sessions, except the one in keepToken.
    */
-  public async updateUserPassword(id: number | string, newPassword: string): Promise<void> {
+  public async updateUserPassword(
+    id: number | string,
+    newPassword: string,
+    keepToken?: string
+  ): Promise<void> {
     const newPasswordHash = await bcrypt.hash(newPassword, 10);
-    await db.run('UPDATE users SET password_hash = $1 WHERE id = $2', [newPasswordHash, id]);
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+        newPasswordHash,
+        id,
+      ]);
+      await client.query(
+        'DELETE FROM user_tokens WHERE user_id = $1 AND token IS DISTINCT FROM $2',
+        [id, keepToken ?? null]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   /**
@@ -192,12 +261,13 @@ class UserService {
 
   /**
    * Change a user's password
-   * Verifies current password and updates to new password
+   * Verifies current password, updates to the new password and signs out other sessions
    */
   public async changePassword(
     userId: string,
     currentPassword: string,
-    newPassword: string
+    newPassword: string,
+    keepToken?: string
   ): Promise<{ success: boolean }> {
     const user = await db.get<{ password_hash: string }>(
       'SELECT password_hash FROM users WHERE id = $1',
@@ -206,8 +276,7 @@ class UserService {
     if (!user) throw new Error('User not found');
     const isMatch = await bcrypt.compare(currentPassword, user.password_hash);
     if (!isMatch) throw new Error('Incorrect current password');
-    const newPasswordHash = await bcrypt.hash(newPassword, 10);
-    await db.run('UPDATE users SET password_hash = $1 WHERE id = $2', [newPasswordHash, userId]);
+    await this.updateUserPassword(userId, newPassword, keepToken);
     return { success: true };
   }
 }

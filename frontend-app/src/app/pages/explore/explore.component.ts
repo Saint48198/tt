@@ -15,7 +15,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, PRIMARY_OUTLET, Router, RouterLink } from '@angular/router';
 import { Observable, Subject, EMPTY } from 'rxjs';
 import { takeUntil, switchMap, tap, finalize, catchError } from 'rxjs/operators';
 import {
@@ -413,7 +413,9 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
     // When viewing cities within a state, center on those cities
     if ((this.level() === 'cities' || this.level() === 'attractions') && this.selectedState()) {
-      const stateCities = this.visitedCities().filter((c) => c.lat && c.lng);
+      const stateCities = this.visitedCities().filter(
+        (c) => Number.isFinite(c.lat) && Number.isFinite(c.lng)
+      );
       if (stateCities.length > 0) {
         const avgLat = stateCities.reduce((sum, c) => sum + c.lat, 0) / stateCities.length;
         const avgLng = stateCities.reduce((sum, c) => sum + c.lng, 0) / stateCities.length;
@@ -432,7 +434,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
     if (abbr === 'CA' || abbr === 'CAN' || name.includes('canada')) {
       return [56.1, -106.3];
     }
-    if (country?.lat && country?.lng) {
+    if (country?.lat != null && country.lng != null) {
       return [country.lat, country.lng];
     }
     return [20, 0];
@@ -537,12 +539,11 @@ export class ExploreComponent implements OnInit, OnDestroy {
     if (!this.username()) return;
 
     // Parse URL segments to restore state
-    const url = this.router.url;
-    const basePath = `/${this.username()}/explore`;
-    const subPath = url.startsWith(basePath) ? url.slice(basePath.length) : '';
-    const segments = subPath.split('/').filter(Boolean);
+    // Parsing decodes names such as "New%20Zealand" and drops the query string.
+    const path = this.router.parseUrl(this.router.url).root.children[PRIMARY_OUTLET];
+    const [, page, ...segments] = path?.segments.map((segment) => segment.path) ?? [];
 
-    this.loadFromUrl(segments);
+    this.loadFromUrl(page === 'explore' ? segments : []);
   }
 
   ngOnDestroy(): void {

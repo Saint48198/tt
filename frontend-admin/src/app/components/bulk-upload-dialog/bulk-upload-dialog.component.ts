@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   inject,
   signal,
@@ -25,7 +26,7 @@ import { lastValueFrom, firstValueFrom, finalize } from 'rxjs';
 import { PhotosService } from '../../services/photos.service';
 import { CountriesService } from '../../services/countries.service';
 import { GeocodeService } from '../../services/geocode.service';
-import type { Country } from '@shared/types';
+import type { Country, FailedUpload, SkippedUpload } from '@shared/types';
 import ExifReader from 'exifreader';
 
 export interface BulkUploadDialogData {
@@ -42,6 +43,7 @@ export interface BulkUploadDialogResult {
     secure_url: string;
     url: string;
     original_filename?: string;
+    content_hash?: string;
     exif?: {
       title?: string;
       keywords?: string[];
@@ -50,6 +52,8 @@ export interface BulkUploadDialogResult {
       created_date?: string;
     };
   }>;
+  duplicates?: SkippedUpload[];
+  failed?: FailedUpload[];
 }
 
 interface ExifData {
@@ -63,7 +67,14 @@ interface ExifData {
 }
 
 interface FilePreview {
+  /** Stays the same when other files are added or removed */
+  id: number;
+  /** The chosen file, which identifies a repeated selection */
+  source: File;
+  /** The file to upload, which may be a resized copy */
   file: File;
+  /** SHA-256 of the chosen file */
+  contentHash?: string;
   previewUrl: string;
   name: string;
   size: string;
@@ -115,10 +126,18 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
   // Processing stage tracking
   /** Current processing stage: 'idle' | 'reading' | 'uploading' | 'done' */
   processingStage = signal<'idle' | 'reading' | 'uploading' | 'done'>('idle');
-  /** How many files have finished processing (EXIF + resize) */
-  filesProcessed = signal(0);
+  private readonly pendingFiles = computed(
+    () => this.files().filter((f) => f.status === 'reading' || f.status === 'resizing').length
+  );
+  /** True until every listed file has been read and resized */
+  readonly processing = computed(() => this.pendingFiles() > 0);
   /** Total files being processed */
   filesToProcess = signal(0);
+  /** How many files have finished processing (EXIF + resize) */
+  readonly filesProcessed = computed(() =>
+    Math.max(0, this.filesToProcess() - this.pendingFiles())
+  );
+  private nextFileId = 0;
   /** How many files uploaded so far (for upload stage counter) */
   filesUploaded = signal(0);
 
@@ -497,13 +516,21 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
 
   private async addFiles(newFiles: File[]): Promise<void> {
     const existing = this.files();
-    const existingNames = new Set(existing.map((f) => f.name));
-
-    const filtered = newFiles.filter((f) => !existingNames.has(f.name));
+    // Different photos can share a filename, so compare the size and date too.
+    const isListed = (file: File) =>
+      existing.some(
+        ({ source }) =>
+          source.name === file.name &&
+          source.size === file.size &&
+          source.lastModified === file.lastModified
+      );
+    const filtered = newFiles.filter((f) => !isListed(f));
     if (filtered.length === 0) return;
 
     // Add placeholder entries immediately so users see their files
     const placeholders: FilePreview[] = filtered.map((file) => ({
+      id: this.nextFileId++,
+      source: file,
       file,
       previewUrl: URL.createObjectURL(file),
       name: file.name,
@@ -518,51 +545,40 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     const isLargeBatch = filtered.length >= 5;
     if (isLargeBatch) {
       this.processingStage.set('reading');
-      this.filesProcessed.set(0);
-      this.filesToProcess.set(filtered.length);
     }
+    this.filesToProcess.set(this.pendingFiles());
 
     // Process each file (EXIF + resize) and update status
-    for (let i = 0; i < filtered.length; i++) {
-      const file = filtered[i];
-      const fileIndex = existing.length + i;
+    for (const { id, source: file } of placeholders) {
+      // Skip files that were removed while earlier ones were processed
+      if (!this.files().some((f) => f.id === id)) continue;
 
       try {
-        // Read EXIF
-        this.updateFileStatus(fileIndex, 'reading');
         const exif = await this.extractExif(file);
+        const contentHash = await this.hashFile(file);
 
         // Resize if needed
         let resized = file;
         if (file.size > this.MAX_FILE_SIZE && file.type.startsWith('image/')) {
-          this.updateFileStatus(fileIndex, 'resizing');
+          this.updateFile(id, { status: 'resizing' });
           resized = await this.resizeImage(file);
         }
 
         // Update the file entry with processed data
-        this.files.update((files) =>
-          files.map((f, idx) =>
-            idx === fileIndex
-              ? {
-                  ...f,
-                  file: resized,
-                  size: this.formatFileSize(resized.size),
-                  exif,
-                  status: 'ready' as const,
-                }
-              : f
-          )
-        );
+        this.updateFile(id, {
+          file: resized,
+          size: this.formatFileSize(resized.size),
+          exif,
+          contentHash,
+          status: 'ready',
+        });
       } catch {
-        this.updateFileStatus(fileIndex, 'error', 'Failed to process file');
-      }
-
-      if (isLargeBatch) {
-        this.filesProcessed.set(i + 1);
+        this.updateFile(id, { status: 'error', errorMessage: 'Failed to process file' });
       }
     }
 
-    if (isLargeBatch) {
+    // Another batch may still be processing
+    if (this.processingStage() === 'reading' && !this.processing()) {
       this.processingStage.set('idle');
     }
 
@@ -573,17 +589,19 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Update one file. Does nothing when the file has been removed. */
+  private updateFile(id: number, changes: Partial<FilePreview>): void {
+    this.files.update((files) => files.map((f) => (f.id === id ? { ...f, ...changes } : f)));
+  }
+
   /**
-   * Update the status of a specific file by index.
+   * SHA-256 of the file as chosen, before resizing. Browsers offer this only over HTTPS and on
+   * localhost. Without it the server hashes the file it receives.
    */
-  private updateFileStatus(
-    index: number,
-    status: FilePreview['status'],
-    errorMessage?: string
-  ): void {
-    this.files.update((files) =>
-      files.map((f, i) => (i === index ? { ...f, status, errorMessage } : f))
-    );
+  private async hashFile(file: File): Promise<string | undefined> {
+    if (!globalThis.crypto?.subtle) return undefined;
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
   }
 
   /**
@@ -802,10 +820,11 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     });
   }
 
-  removeFile(index: number): void {
-    const current = this.files();
-    URL.revokeObjectURL(current[index].previewUrl);
-    this.files.set(current.filter((_, i) => i !== index));
+  removeFile(id: number): void {
+    const removed = this.files().find((f) => f.id === id);
+    if (!removed) return;
+    URL.revokeObjectURL(removed.previewUrl);
+    this.files.update((files) => files.filter((f) => f.id !== id));
   }
 
   clearAll(): void {
@@ -815,29 +834,25 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     this.countryNotFoundWarning.set('');
     this.detectedCountryName.set('');
     this.processingStage.set('idle');
-    this.filesProcessed.set(0);
     this.filesToProcess.set(0);
     this.filesUploaded.set(0);
   }
 
   upload(): void {
     const fileList = this.files();
-    if (fileList.length === 0) return;
+    if (fileList.length === 0 || this.processing() || this.uploading()) return;
 
     this.uploading.set(true);
     this.uploadProgress.set(0);
     this.processingStage.set('uploading');
     this.filesUploaded.set(0);
 
-    // Mark all ready files as uploading
     this.files.update((files) =>
-      files.map((f) =>
-        f.status === 'ready' || !f.status ? { ...f, status: 'uploading' as const } : f
-      )
+      files.map((f) => ({ ...f, status: 'uploading' as const, errorMessage: undefined }))
     );
 
     const rawFiles = fileList.map((f) => f.file);
-    const exifData = fileList.map((f) => f.exif || {});
+    const exifData = fileList.map((f) => ({ ...f.exif, content_hash: f.contentHash }));
     const country = this.showCountrySelect ? this.selectedCountry() || undefined : undefined;
 
     this.photosService
@@ -855,29 +870,27 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
           this.files.update((files) => files.map((f) => ({ ...f, status: 'done' as const })));
           this.filesUploaded.set(fileList.length);
 
-          const count = res.images?.length || rawFiles.length;
-          this.snackBar.open(
-            `${count} photo${count > 1 ? 's' : ''} uploaded successfully`,
-            'Close',
-            { duration: 4000 }
-          );
+          // The opener saves the photos, then reports the outcome
           fileList.forEach((f) => URL.revokeObjectURL(f.previewUrl));
           const selectedName = this.selectedCountry();
           const matchedCountry = this.countries().find((c) => c.name === selectedName);
 
           this.dialogRef.close({
             uploaded: true,
-            count,
+            count: res.images.length,
             country_id: matchedCountry?.id ?? null,
-            images: res.images?.map((img, idx) => {
-              const clientExif = fileList[idx]?.exif || {};
+            duplicates: res.duplicates,
+            failed: res.failed,
+            images: res.images.map((img) => {
+              const clientExif = fileList[img.index]?.exif || {};
               const serverExif = img.exif || {};
               return {
                 public_id: img.public_id,
                 secure_url: img.secure_url,
                 url: img.url,
                 original_filename:
-                  fileList[idx]?.name || (img['original_filename'] as string) || undefined,
+                  fileList[img.index]?.name || (img['original_filename'] as string) || undefined,
+                content_hash: img.content_hash,
                 exif: {
                   title: serverExif.title || clientExif.title || undefined,
                   keywords: serverExif.keywords?.length
@@ -897,7 +910,10 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           this.processingStage.set('idle');
-          const errorMessage = err?.error?.error || err?.message || 'Upload failed';
+          const errorMessage =
+            err?.status === 413
+              ? 'These photos are too large to upload together. Upload fewer at a time.'
+              : err?.error?.error || err?.message || 'Upload failed';
           // Mark uploading files as error
           this.files.update((files) =>
             files.map((f) =>

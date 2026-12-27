@@ -33,8 +33,8 @@ Run this once against the empty local database, replacing the dump path.
 docker compose --env-file docker/compose.env exec -T db pg_restore --exit-on-error --single-transaction --no-owner --no-privileges -U postgres --role=trip_tracker -d trip_tracker < /path/to/test.dump
 ```
 
-The existing api/data/init.ts creates wish_list before its referenced users
-table. Do not rely on it to populate an empty database. No database files,
+api/data/init.ts creates the tables and triggers in an empty database, but no
+application data. The images do not include or run it. No database files,
 local avatars or credentials are copied into the images.
 
 ## Restore and deployment checklist
@@ -50,6 +50,14 @@ local avatars or credentials are copied into the images.
 ```sh
 docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/add-profile-icon.sql
 docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 -U trip_tracker -d trip_tracker -c 'SELECT profile_icon, instagram, portfolio_url FROM public.users LIMIT 0'
+```
+
+Then apply the last-visited trigger fix and the photo content hash. Both are
+safe to repeat. The API needs the content_hash column to save photos.
+
+```sh
+docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/fix-last-visited-triggers.sql
+docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/add-photo-content-hash.sql
 ```
 
 3. Keep the API stopped. Verify the **source photos'** bucket and region

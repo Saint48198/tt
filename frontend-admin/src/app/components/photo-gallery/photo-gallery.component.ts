@@ -17,6 +17,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { uploadSummary } from '../bulk-upload-dialog/upload-summary';
 import { PhotosService } from '../../services/photos.service';
 import { EntityPhoto } from '../../interfaces';
 import {
@@ -214,7 +215,18 @@ export class PhotoGalleryComponent implements OnChanges {
     });
 
     dialogRef.afterClosed().subscribe((result: BulkUploadDialogResult | undefined) => {
-      if (result?.uploaded && result.images?.length && this.entityId) {
+      if (!result?.uploaded || !this.entityId) return;
+      const skipped = (result.duplicates ?? []).map((d) => d.filename);
+      const failed = result.failed ?? [];
+      const report = (added: number, duplicates: string[]) => {
+        this.snackBar.open(uploadSummary({ added, duplicates, failed }), 'Close', {
+          duration: failed.length ? 15000 : 6000,
+          panelClass: failed.length ? 'error-snackbar' : undefined,
+        });
+      };
+      if (!result.images?.length) {
+        report(0, skipped);
+      } else {
         const photos = result.images.map((img) => ({
           photo_id: img.public_id,
           url: img.secure_url || img.url,
@@ -222,9 +234,15 @@ export class PhotoGalleryComponent implements OnChanges {
           tags: img.exif?.keywords || [],
           latitude: img.exif?.latitude ?? null,
           longitude: img.exif?.longitude ?? null,
+          created_date: img.exif?.created_date || null,
+          original_filename: img.original_filename || null,
+          content_hash: img.content_hash || null,
         }));
         this.photosService.bulkAddPhotos(this.entityType, this.entityId, photos).subscribe({
-          next: () => this.loadPhotos(),
+          next: (res) => {
+            report(photos.length - res.duplicates.length, [...skipped, ...res.duplicates]);
+            this.loadPhotos();
+          },
           error: (err) => {
             this.snackBar.open(err?.error?.error || 'Failed to assign photos', 'Close', {
               duration: 5000,

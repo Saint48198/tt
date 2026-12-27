@@ -258,12 +258,12 @@ class CountryService {
            -- Countries linked through user's photos via cities
            SELECT ci.country_id FROM photos p
              JOIN cities ci ON p.city_id = ci.id
-             WHERE p.user_id = $1 AND ci.country_id IS NOT NULL
+             WHERE p.user_id = $1 AND p.disabled_date IS NULL AND ci.country_id IS NOT NULL
            UNION
            -- Countries linked through user's photos via attractions
            SELECT a.country_id FROM photos p
              JOIN attractions a ON p.attraction_id = a.id
-             WHERE p.user_id = $1 AND a.country_id IS NOT NULL
+             WHERE p.user_id = $1 AND p.disabled_date IS NULL AND a.country_id IS NOT NULL
          )
        ORDER BY c.last_visited DESC`,
       [userId]

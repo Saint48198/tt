@@ -1508,6 +1508,22 @@ describe('Explore list and detail page navigation', () => {
     );
   });
 
+  it('opens a place whose URL has an encoded name and a query string', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create();
+    const url = '/traveler/explore/New%20Zealand/North%20Island?utm=mail';
+    const component = await harness.navigateByUrl(url, ExploreComponent);
+    const island = { ...state, name: 'North Island', abbr: undefined };
+    http
+      .expectOne('/api/countries/visited/traveler')
+      .flush([{ ...country, name: 'New Zealand', abbreviation: '' }]);
+    http.expectOne((request) => request.url === '/api/states').flush({ states: [island] });
+    http.match('/data/us-states.geojson').forEach((r) => r.flush({ features: [] }));
+    http.expectOne((request) => request.url === '/api/cities').flush({ cities: [] });
+    expect(component.selectedCountry()?.name).toBe('New Zealand');
+    expect(component.selectedState()?.name).toBe('North Island');
+  });
+
   it('restores a state attraction detail URL with the state scope intact', async () => {
     const http = TestBed.inject(HttpTestingController);
     const harness = await RouterTestingHarness.create();

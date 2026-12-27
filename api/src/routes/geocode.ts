@@ -1,4 +1,5 @@
 import { requireAdmin } from '../utils/authUtil';
+import { hasCoordinates } from '../utils/coordinates';
 import { Router, Request, Response } from 'express';
 import { geocodeService } from '../services/geocodeService';
 
@@ -10,7 +11,7 @@ router.post('/api/geocode', requireAdmin, async (req: Request, res: Response) =>
 
   try {
     // Case 1: Reverse Geocoding (Lat, Lng → City, State, Country)
-    if (latitude && longitude) {
+    if (hasCoordinates(latitude, longitude)) {
       const result = await geocodeService.reverseGeocode({ latitude, longitude });
       return res.status(200).json(result);
     }

@@ -90,6 +90,10 @@ export interface ExifMetadata {
 }
 
 export interface UploadedPhoto {
+  /** Position of the file in the upload request */
+  index: number;
+  /** SHA-256 of the original file, used to detect duplicates */
+  content_hash: string;
   public_id: string;
   secure_url: string;
   url: string;
@@ -97,7 +101,19 @@ export interface UploadedPhoto {
   [key: string]: unknown;
 }
 
+export interface SkippedUpload {
+  index: number;
+  filename: string;
+}
+
+export interface FailedUpload extends SkippedUpload {
+  error: string;
+}
+
 export interface UploadPhotosResponse {
   success: boolean;
   images: UploadedPhoto[];
+  /** Files already in the library, which were not uploaded again */
+  duplicates: SkippedUpload[];
+  failed: FailedUpload[];
 }

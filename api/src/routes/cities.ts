@@ -1,4 +1,5 @@
 import { requireAdmin } from '../utils/authUtil';
+import { hasCoordinates } from '../utils/coordinates';
 import { Router, Request, Response } from 'express';
 import { cityService, DuplicateCityError } from '../services/cityService';
 
@@ -45,7 +46,7 @@ router.get('/api/cities', async (req: Request, res: Response) => {
 router.post('/api/cities', requireAdmin, async (req: Request, res: Response) => {
   const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = req.body;
 
-  if (!name || !lat || !lng || !country_id) {
+  if (!name || !country_id || !hasCoordinates(lat, lng)) {
     return res.status(400).json({
       error: 'City name, latitude, longitude, and country are required.',
     });
@@ -98,7 +99,7 @@ router.put('/api/cities/:id', requireAdmin, async (req: Request, res: Response) 
   const { id } = req.params;
   const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = req.body;
 
-  if (!name || !lat || !lng || !country_id) {
+  if (!name || !country_id || !hasCoordinates(lat, lng)) {
     return res.status(400).json({
       error: 'City name, latitude, longitude, and country are required.',
     });
