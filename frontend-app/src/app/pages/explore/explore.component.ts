@@ -9,6 +9,8 @@ import {
   computed,
 } from '@angular/core';
 import { Location } from '@angular/common';
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import { MatButtonModule } from '@angular/material/button';
@@ -66,6 +68,12 @@ interface BreadcrumbItem {
   styleUrl: './explore.component.scss',
 })
 export class ExploreComponent implements OnInit, OnDestroy {
+  readonly compactMap = toSignal(
+    inject(BreakpointObserver).observe([
+      '(max-width: 767px)',
+      '(orientation: landscape) and (max-width: 960px) and (max-height: 500px)',
+    ])
+  );
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private location = inject(Location);

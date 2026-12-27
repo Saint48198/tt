@@ -1,4 +1,4 @@
-import { expect, Page, test } from '@playwright/test';
+import { expect, Locator, Page, test } from '@playwright/test';
 
 const countries = [{ id: 1, name: 'Example Country', abbreviation: 'EX', lat: 40, lng: -80 }];
 const attractions = [
@@ -59,6 +59,12 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+async function visibleBounds(locator: Locator) {
+  const bounds = await locator.boundingBox();
+  if (!bounds) throw new Error('Expected a visible element: ' + locator);
+  return bounds;
+}
+
 async function expectPageFitsViewport(page: Page): Promise<void> {
   for (const selector of ['.app-main', '.header-content', '.footer-content']) {
     expect(
@@ -74,6 +80,124 @@ const phones = [
   { width: 320, height: 568 },
   { width: 390, height: 844 },
 ];
+
+test.describe('Explore touch navigation', () => {
+  test.use({ hasTouch: true });
+
+  test('tapping a phone cluster separates nearby country pins for navigation', async ({ page }) => {
+    await page.route('**/api/countries/visited/traveler', (route) =>
+      route.fulfill({
+        json: [
+          { id: 1, name: 'Italy', abbreviation: 'IT', lat: 41.9, lng: 12.5, region: 'Europe' },
+          {
+            id: 2,
+            name: 'Vatican City',
+            abbreviation: 'VA',
+            lat: 41.903,
+            lng: 12.453,
+            region: 'Europe',
+          },
+          { id: 3, name: 'Japan', abbreviation: 'JP', lat: 36, lng: 138, region: 'Asia' },
+        ],
+      })
+    );
+    await page.route('**/api/cities?*', (route) => route.fulfill({ json: { cities: [] } }));
+    await page.setViewportSize(phones[0]);
+    await page.goto('/traveler/explore');
+    const map = page.locator('.country-map-section');
+    const cluster = map.locator('.cluster-count');
+    await expect(cluster).toHaveText('2');
+    const pins = map.locator('.leaflet-marker-icon:not(.cluster-pin-wrapper)');
+    await expect(pins).toHaveCount(1);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(pins).toHaveCount(3);
+    await page.setViewportSize(phones[1]);
+    await expect(cluster).toHaveText('2');
+    await expect(cluster.first()).toBeInViewport();
+    await cluster.tap();
+    await expect(cluster).toHaveCount(0);
+    await expect(pins).toHaveCount(2);
+    const positions = await pins.evaluateAll((elements) =>
+      elements.map((el) => el.getBoundingClientRect().x)
+    );
+    const east = Math.max(...positions);
+    expect(east - Math.min(...positions)).toBeGreaterThanOrEqual(25);
+    // Italy lies east of Vatican City. Leaflet can reorder layers during zoom.
+    const italy = pins.nth(positions.indexOf(east));
+    await italy.tap();
+    await expect(page).toHaveURL(/\/traveler\/explore\/IT$/);
+    await expect(page.getByRole('heading', { name: 'Italy', exact: true })).toBeVisible();
+  });
+  test('tapping the US pin after expanding a cluster opens its states', async ({ page }) => {
+    await page.route('**/api/countries/visited/traveler', (route) =>
+      route.fulfill({
+        json: [
+          { id: 2, name: 'Canada', abbreviation: 'CA', lat: 56, lng: -106 },
+          { id: 1, name: 'United States', abbreviation: 'US', lat: 40, lng: -98 },
+          { id: 3, name: 'Japan', abbreviation: 'JP', lat: 36, lng: 138 },
+        ],
+      })
+    );
+    await page.route('**/api/states?*', (route) =>
+      route.fulfill({
+        json: {
+          states: [
+            { id: 3, country_id: 1, name: 'New York', abbr: 'NY', last_visited: '2024-06-01' },
+          ],
+        },
+      })
+    );
+    await page.route('**/data/us-states.geojson', (route) =>
+      route.fulfill({ json: { type: 'FeatureCollection', features: [] } })
+    );
+    await page.setViewportSize(phones[1]);
+    await page.goto('/traveler/explore');
+    const map = page.locator('.country-map-section');
+    const cluster = map.locator('.cluster-count');
+    await expect(cluster).toHaveText('2');
+    await cluster.tap();
+    await expect(cluster).toHaveCount(0);
+    const pins = map.locator('.leaflet-marker-icon:not(.cluster-pin-wrapper)');
+    await expect(pins).toHaveCount(2);
+    // The US pin is south of Canada, regardless of Leaflet's layer order.
+    const positions = await pins.evaluateAll((elements) =>
+      elements.map((el) => el.getBoundingClientRect().y)
+    );
+    const statesRequest = page.waitForRequest('**/api/states?*');
+    await pins.nth(positions.indexOf(Math.max(...positions))).tap();
+    expect(new URL((await statesRequest).url()).searchParams.get('country_id')).toBe('1');
+    await expect(page).toHaveURL(/\/traveler\/explore\/US$/);
+    await expect(page.getByRole('heading', { name: 'United States', exact: true })).toBeVisible();
+    await expect(page.locator('app-entity-list h3')).toHaveText(['New York']);
+  });
+});
+
+for (const { path, portraitHeight } of [
+  { path: '/traveler/explore', portraitHeight: '280px' },
+  { path: '/traveler/explore/EX/attractions/example-attraction', portraitHeight: '300px' },
+]) {
+  test(`Explore map fits the landscape content area on ${path}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(path);
+    const map = page.locator('.leaflet-container');
+    await expect(map).toHaveCSS('height', portraitHeight);
+    for (const viewport of [
+      { width: 667, height: 375 },
+      { width: 844, height: 390 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expectPageFitsViewport(page);
+      await map.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await expect(map).toBeInViewport({ ratio: 0.99 });
+      const header = await visibleBounds(page.locator('.header'));
+      const footer = await visibleBounds(page.locator('.footer'));
+      const bounds = await visibleBounds(map);
+      expect(bounds.height).toBeGreaterThanOrEqual(140);
+      expect(bounds.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(footer.y + 1);
+    }
+  });
+}
 
 test('phone navigation stays tappable and long Explore titles wrap beside View photos', async ({
   page,
@@ -159,7 +283,7 @@ for (const scenario of [
     const grid = page.locator(scenario.grid);
     await expect(grid).toBeVisible();
 
-    let mediumWidth = 0;
+    const widths: number[] = [];
     for (const [index, width] of [1024, 1600].entries()) {
       await page.setViewportSize({ width, height: 900 });
       await expectPageFitsViewport(page);
@@ -168,12 +292,9 @@ for (const scenario of [
         columns: getComputedStyle(element).gridTemplateColumns.split(' ').length,
       }));
       expect(layout.columns).toBe(scenario.columns[index]);
-      if (index === 0) {
-        mediumWidth = layout.width;
-      } else {
-        expect(layout.width).toBeGreaterThan(mediumWidth);
-      }
+      widths.push(layout.width);
     }
+    expect(widths[1]).toBeGreaterThan(widths[0]);
   });
 }
 
@@ -183,13 +304,13 @@ test('attraction detail maps scale on larger screens', async ({ page }) => {
   const map = page.locator('app-entity-detail .leaflet-container');
   await expect(map).toBeVisible();
   await expectPageFitsViewport(page);
-  const medium = await map.boundingBox();
+  const medium = await visibleBounds(map);
 
   await page.setViewportSize({ width: 1600, height: 900 });
   await expectPageFitsViewport(page);
-  const large = await map.boundingBox();
-  expect(large!.width).toBeGreaterThan(medium!.width);
-  expect(large!.height).toBeGreaterThan(medium!.height);
+  const large = await visibleBounds(map);
+  expect(large.width).toBeGreaterThan(medium.width);
+  expect(large.height).toBeGreaterThan(medium.height);
 });
 
 for (const scenario of [
@@ -206,9 +327,9 @@ for (const scenario of [
     for (const width of [320, 390, 768, 1600]) {
       await page.setViewportSize({ width, height: 900 });
       await expectPageFitsViewport(page);
-      const bounds = await panel.boundingBox();
-      expect(bounds!.x).toBeGreaterThanOrEqual(-1);
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
+      const bounds = await visibleBounds(panel);
+      expect(bounds.x).toBeGreaterThanOrEqual(-1);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
     }
   });
 }
@@ -226,11 +347,9 @@ for (const scenario of [
     for (const viewport of [...phones, { width: 667, height: 375 }]) {
       await page.setViewportSize(viewport);
       await expectPageFitsViewport(page);
-      const header = await page.locator('.header').boundingBox();
-      const footer = await page.locator('.footer').boundingBox();
-      const bounds = await map.boundingBox();
-      if (!header || !footer || !bounds)
-        throw new Error('Expected a visible header, map and footer');
+      const header = await visibleBounds(page.locator('.header'));
+      const footer = await visibleBounds(page.locator('.footer'));
+      const bounds = await visibleBounds(map);
       expect(bounds.width).toBeCloseTo(viewport.width, 0);
       expect(bounds.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
       expect(bounds.y + bounds.height).toBeLessThanOrEqual(footer.y + 1);
@@ -248,9 +367,9 @@ for (const scenario of [
     for (const width of [768, 1600]) {
       await page.setViewportSize({ width, height: 900 });
       await expectPageFitsViewport(page);
-      const bounds = await map.boundingBox();
-      expect(bounds!.width).toBeCloseTo(width, 0);
-      expect(bounds!.height).toBeCloseTo(900, 0);
+      const bounds = await visibleBounds(map);
+      expect(bounds.width).toBeCloseTo(width, 0);
+      expect(bounds.height).toBeCloseTo(900, 0);
     }
   });
 }

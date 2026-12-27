@@ -11,7 +11,7 @@ import {
   OnChanges,
   SimpleChanges,
 } from '@angular/core';
-import * as L from 'leaflet';
+import L from 'leaflet';
 import 'leaflet.markercluster';
 import * as GeoJSON from 'geojson';
 
@@ -86,9 +86,21 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
   ngOnChanges(changes: SimpleChanges): void {
     if (!this.initialized) return;
 
-    if (changes['markers'] && this.markers !== this.lastMarkersRef) {
+    if (
+      changes['enableClustering'] ||
+      (changes['markers'] && this.markers !== this.lastMarkersRef)
+    ) {
       this.lastMarkersRef = this.markers;
       this.updateMarkers();
+      if (changes['enableClustering'] && this.fitBounds) {
+        // Fit the new layer after the responsive container has settled.
+        this.pendingTimers.push(
+          setTimeout(() => {
+            this.map?.invalidateSize({ animate: false });
+            this.fitMapBounds(false);
+          }, 0)
+        );
+      }
     }
 
     if (changes['overlays'] && this.overlays !== this.lastOverlaysRef) {
@@ -418,7 +430,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
     return shiftGeometry(geoJson as GeoJSON.Geometry);
   }
 
-  private fitMapBounds(): void {
+  private fitMapBounds(animate?: boolean): void {
     if (!this.map) return;
 
     const bounds: L.LatLngBounds[] = [];
@@ -448,6 +460,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
       }
 
       this.map.fitBounds(combinedBounds, {
+        animate,
         padding: [20, 20],
       });
     }
