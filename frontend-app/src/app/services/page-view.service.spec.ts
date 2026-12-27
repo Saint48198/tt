@@ -53,7 +53,7 @@ describe('PageViewService', () => {
     expect(Array.from(dataLayer[1])).toEqual([
       'config',
       'G-TEST123456',
-      expect.objectContaining({ send_page_view: false }),
+      expect.objectContaining({ send_page_view: false, page_title: 'Travel Tracker' }),
     ]);
     router.events.next(new NavigationEnd(1, '/', '/traveler/explore?private=abc#photos'));
     router.events.next(new NavigationEnd(2, '/traveler/trips/123', '/traveler/trips/123'));

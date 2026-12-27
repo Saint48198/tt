@@ -13,7 +13,7 @@ import { AuthService } from '@shared/services';
   styleUrl: './app.scss',
 })
 export class App {
-  protected title = 'Trip Tracker Admin';
+  protected title = 'Travel Tracker Admin';
   protected mainAppUrl = isDevMode() ? 'http://localhost:4200' : '/';
   private authService = inject(AuthService);
   private router = inject(Router);

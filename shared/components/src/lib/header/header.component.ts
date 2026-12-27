@@ -12,7 +12,7 @@ import { AuthService } from '@shared/services';
   styleUrl: './header.component.scss',
 })
 export class HeaderComponent {
-  @Input() title = 'Trip Tracker';
+  @Input() title = 'Travel Tracker';
   @Input() showNav = true;
   @Input() navLinks: { label: string; path: string }[] = [
     { label: 'Home', path: '/' },

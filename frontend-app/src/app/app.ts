@@ -24,7 +24,7 @@ import { environment } from '../environments/environment';
   styleUrl: './app.scss',
 })
 export class App implements OnInit {
-  protected title = 'Trip Tracker';
+  protected title = 'Travel Tracker';
   protected adminUrl = environment.adminUrl;
   private authService = inject(AuthService);
   private router = inject(Router);

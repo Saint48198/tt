@@ -7,6 +7,7 @@ import {
   ChangeDetectorRef,
   signal,
   computed,
+  effect,
 } from '@angular/core';
 import { Location } from '@angular/common';
 import { BreakpointObserver } from '@angular/cdk/layout';
@@ -15,6 +16,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, PRIMARY_OUTLET, Router, RouterLink } from '@angular/router';
 import { Observable, Subject, EMPTY } from 'rxjs';
 import { takeUntil, switchMap, tap, finalize, catchError } from 'rxjs/operators';
@@ -26,6 +28,7 @@ import {
   LightboxComponent,
   LightboxPhoto,
 } from '@shared/components';
+import { formatPageTitle } from '@shared/services';
 import {
   ExploreService,
   ExploreDetailService,
@@ -77,6 +80,7 @@ export class ExploreComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private location = inject(Location);
+  private title = inject(Title);
   private exploreService = inject(ExploreService);
   private photoService = inject(PhotoService);
   readonly detailService = inject(ExploreDetailService);
@@ -522,6 +526,12 @@ export class ExploreComponent implements OnInit, OnDestroy {
       default:
         return 'Explore';
     }
+  });
+
+  /** Keep the browser tab in step with the level, which can change without a route change. */
+  private readonly tabTitle = effect(() => {
+    const opening = this.loading() && !this.selectedCountry();
+    this.title.setTitle(formatPageTitle((!opening && this.currentTitle()) || 'Explore'));
   });
 
   ngOnInit(): void {

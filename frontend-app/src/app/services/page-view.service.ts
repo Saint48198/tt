@@ -37,6 +37,8 @@ export class PageViewService {
     gtag('config', id, {
       send_page_view: false,
       page_location: win.location.origin + '/',
+      // Automatic events would otherwise send the tab title, which can name a trip or place.
+      page_title: 'Travel Tracker',
       page_referrer: '',
       allow_google_signals: false,
       allow_ad_personalization_signals: false,

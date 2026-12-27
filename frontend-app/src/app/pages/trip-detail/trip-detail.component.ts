@@ -5,9 +5,11 @@ import {
   OnInit,
   signal,
   computed,
+  effect,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { DomSanitizer, SafeHtml, Title } from '@angular/platform-browser';
+import { formatPageTitle } from '@shared/services';
 import { TripService, Trip, PlanItem } from '../../services/trip.service';
 
 @Component({
@@ -22,11 +24,18 @@ export class TripDetailComponent implements OnInit {
   private router = inject(Router);
   private tripService = inject(TripService);
   private sanitizer = inject(DomSanitizer);
+  private title = inject(Title);
 
   username = signal<string>('');
   trip = signal<Trip | null>(null);
   loading = signal(true);
   error = signal<string | null>(null);
+
+  /** The route title shows until the trip name is known. */
+  private readonly tabTitle = effect(() => {
+    const name = this.trip()?.name;
+    if (name) this.title.setTitle(formatPageTitle(name));
+  });
 
   /** Plan items grouped and sorted by date */
   sortedPlan = computed<PlanItem[]>(() => {

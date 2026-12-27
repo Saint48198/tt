@@ -3,7 +3,7 @@ import { MapComponent, MapMarker, MapOverlay } from './map.component';
 import * as GeoJSON from 'geojson';
 
 /**
- * Example integration of the Map Component in the Trip Tracker admin dashboard
+ * Example integration of the Map Component in the Travel Tracker admin dashboard
  * This demonstrates how to use the map component with real-world data
  */
 @Component({
