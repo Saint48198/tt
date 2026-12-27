@@ -22,7 +22,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatSelectModule } from '@angular/material/select';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { MapComponent, MapCoordinates, MapMarker } from '@shared/components';
+import { escapeHtml, MapComponent, MapCoordinates, MapMarker } from '@shared/components';
 import { HasUnsavedChanges } from '@shared/services';
 import { CoordinatePickerLinkComponent } from '../../components/coordinate-picker-link/coordinate-picker-link.component';
 import { WorldRegion, WorldSubRegion } from '@shared/types';
@@ -246,7 +246,7 @@ export class CountryEditComponent implements OnInit, HasUnsavedChanges {
             lat: latNum,
             lng: lngNum,
             title: this.form.get('name')?.value || 'Country',
-            popup: `<strong>${this.form.get('name')?.value || 'Country'}</strong><br/>Lat: ${latNum}, Lng: ${lngNum}`,
+            popup: `<strong>${escapeHtml(this.form.get('name')?.value || 'Country')}</strong><br/>Lat: ${latNum}, Lng: ${lngNum}`,
           },
         ]);
         return;

@@ -14,11 +14,14 @@ import {
 import L from 'leaflet';
 import 'leaflet.markercluster';
 import * as GeoJSON from 'geojson';
+import { escapeHtml } from './escape-html';
 
 export interface MapMarker {
   lat: number;
   lng: number;
+  /** Plain text. Escaped before it is shown as a tooltip. */
   title?: string;
+  /** HTML. Pass any data in it through escapeHtml first. */
   popup?: string;
   onClick?: () => void;
   color?: 'gold' | 'green' | 'light-green' | 'red';
@@ -222,7 +225,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
       const marker = L.marker([markerData.lat, markerData.lng], markerOptions);
 
       if (markerData.title) {
-        marker.bindTooltip(markerData.title);
+        marker.bindTooltip(escapeHtml(markerData.title));
       }
 
       if (markerData.popup) {
@@ -303,7 +306,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
           interactive: overlayData.interactive !== undefined ? overlayData.interactive : true,
           onEachFeature: (feature, layer) => {
             if (feature.properties && feature.properties.name) {
-              layer.bindTooltip(feature.properties.name);
+              layer.bindTooltip(escapeHtml(String(feature.properties.name)));
             }
 
             if (link) {

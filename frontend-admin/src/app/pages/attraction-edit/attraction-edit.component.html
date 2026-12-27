@@ -77,6 +77,13 @@
         </div>
       }
 
+      @if (statesError()) {
+        <div class="form-row states-error" role="alert">
+          <span>Could not load states/provinces. Saving is off until they load.</span>
+          <button mat-stroked-button type="button" (click)="retryLoadStates()">Retry</button>
+        </div>
+      }
+
       <div class="form-row-with-action">
         <div class="form-row two-col">
           <mat-form-field appearance="outline" class="form-field" subscriptSizing="dynamic">
@@ -275,7 +282,7 @@
         color="primary"
         type="button"
         (click)="onSubmit()"
-        [disabled]="saving()"
+        [disabled]="saving() || statesPending()"
       >
         @if (saving()) {
           <mat-spinner diameter="20" class="button-spinner"></mat-spinner>

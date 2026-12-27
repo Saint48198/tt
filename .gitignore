@@ -38,6 +38,12 @@ testem.log
 /docker/api.env
 /docker/compose.env
 
+# local SQLite data (holds account data, keep out of git)
+/api/data/*.db
+/api/data/*.db-wal
+/api/data/*.db-shm
+/api/data/*.db-journal
+
 # System Files
 .DS_Store
 Thumbs.db

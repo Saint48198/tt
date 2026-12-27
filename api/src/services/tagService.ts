@@ -9,6 +9,30 @@ interface CloudinaryResource {
   tags?: string[];
 }
 
+const MAX_TAG_QUERY_LENGTH = 100;
+
+/**
+ * Case-insensitive "contains" match where * is any run of characters and ? is any one character.
+ * Everything else is literal. This avoids building a regular expression from user input, whose
+ * backtracking could block the server.
+ */
+function matchesWildcard(text: string, pattern: string): boolean {
+  const haystack = text.toLowerCase();
+  let from = 0;
+  for (const part of pattern.toLowerCase().split('*')) {
+    let at = from;
+    while (
+      at + part.length <= haystack.length &&
+      !part.split('').every((ch, i) => ch === '?' || ch === haystack[at + i])
+    ) {
+      at++;
+    }
+    if (at + part.length > haystack.length) return false;
+    from = at + part.length;
+  }
+  return true;
+}
+
 class TagService {
   private static instance: TagService;
 
@@ -48,14 +72,13 @@ class TagService {
    */
   public async searchTags(query: string): Promise<{ tags: string[] }> {
     if (!query || typeof query !== 'string') throw new Error('Invalid query parameter');
+    if (query.length > MAX_TAG_QUERY_LENGTH) {
+      throw new Error(`Invalid query: use ${MAX_TAG_QUERY_LENGTH} characters or fewer`);
+    }
     await this.ensureTable();
 
-    // Convert wildcard query to regex (* -> .* , ? -> .), case-insensitive
-    const regexPattern = query.replace(/\*/g, '.*').replace(/\?/g, '.');
-    const regex = new RegExp(regexPattern, 'i');
-
     const rows = await db.all<Tag>('SELECT name FROM tags');
-    const filteredTags = rows.map((r) => r.name).filter((tag) => regex.test(tag));
+    const filteredTags = rows.map((r) => r.name).filter((tag) => matchesWildcard(tag, query));
     return { tags: filteredTags };
   }
 
@@ -238,21 +261,25 @@ class TagService {
   }
 
   /**
-   * Normalize tag string: lowercase, replace spaces with dashes, strip non-alphanumeric
+   * Normalize tag string: lowercase, keep letters, numbers and combining marks from any script,
+   * and join the words with dashes. Returns '' when the tag has no letters or numbers.
    */
   private normalizeTag(s: string): string {
-    return s
+    // Zero-width joiners (U+200C, U+200D) are part of the spelling in some scripts.
+    const words = s
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim()
-      .replace(/\s+/g, '-');
+      .normalize('NFC')
+      .replace(/[\uFE00-\uFE0F]/g, '')
+      .match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[\u200C\u200D][\p{L}\p{N}\p{M}]+)*/gu);
+    return words?.join('-') ?? '';
   }
 
   /**
    * Clean up all tags in the database:
    *  - Normalise every tag name (lowercase, spaces → dashes)
    *  - Re-point photo_tags rows from the old tag to the canonical tag
-   *  - Delete duplicate / now-empty tag rows
+   *  - Delete duplicate tag rows
+   *  - Leave tags without letters or numbers (such as emoji) unchanged
    */
   public async cleanupTags(): Promise<{ removed: number; updated: number }> {
     await this.ensureTable();
@@ -271,7 +298,7 @@ class TagService {
       const canonical = new Map<string, number>();
       for (const tag of allTags) {
         const norm = this.normalizeTag(tag.name);
-        if (!canonical.has(norm)) {
+        if (norm && !canonical.has(norm)) {
           canonical.set(norm, tag.id);
         }
       }
@@ -279,8 +306,8 @@ class TagService {
       // Step 1: re-point and delete duplicates first (avoids unique constraint on rename)
       for (const tag of allTags) {
         const norm = this.normalizeTag(tag.name);
-        const canonicalId = canonical.get(norm)!;
-        if (tag.id === canonicalId) continue;
+        const canonicalId = canonical.get(norm);
+        if (canonicalId === undefined || tag.id === canonicalId) continue;
 
         await client.query(
           `UPDATE photo_tags SET tag_id = $1

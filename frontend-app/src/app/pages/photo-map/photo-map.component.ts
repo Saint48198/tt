@@ -13,7 +13,13 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { switchMap, tap, catchError } from 'rxjs/operators';
 import { EMPTY } from 'rxjs';
-import { MapComponent, MapMarker, LightboxComponent, LightboxPhoto } from '@shared/components';
+import {
+  escapeHtml,
+  MapComponent,
+  MapMarker,
+  LightboxComponent,
+  LightboxPhoto,
+} from '@shared/components';
 import { PhotoService, MapPhoto } from '../../services/photo.service';
 import * as L from 'leaflet';
 
@@ -89,6 +95,8 @@ export class PhotoMapComponent implements OnInit, OnDestroy {
       if (photo.state_name) locationParts.push(photo.state_name);
       if (photo.country_name) locationParts.push(photo.country_name);
       const locationText = locationParts.join(', ') || 'Unknown location';
+      const url = escapeHtml(photo.url);
+      const caption = escapeHtml(photo.caption);
 
       return {
         lat: photo.latitude,
@@ -97,19 +105,19 @@ export class PhotoMapComponent implements OnInit, OnDestroy {
         popup: `
           <div style="text-align:center;min-width:160px;max-width:240px;">
             <button
-              data-lightbox-url="${photo.url}"
-              data-lightbox-caption="${photo.caption || ''}"
+              data-lightbox-url="${url}"
+              data-lightbox-caption="${caption}"
               style="display:block;width:100%;padding:0;border:none;background:none;cursor:zoom-in;"
               title="View full photo"
             >
-              <img src="${photo.url}" alt="${photo.caption || 'Photo'}"
+              <img src="${url}" alt="${caption || 'Photo'}"
                 style="width:100%;max-height:160px;object-fit:cover;border-radius:6px;margin-bottom:6px;" />
             </button>
-            ${photo.caption ? `<p style="margin:4px 0;font-weight:600;font-size:0.9em;">${photo.caption}</p>` : ''}
-            <p style="margin:2px 0;color:#6b7280;font-size:0.8em;">${locationText}</p>
+            ${caption ? `<p style="margin:4px 0;font-weight:600;font-size:0.9em;">${caption}</p>` : ''}
+            <p style="margin:2px 0;color:#6b7280;font-size:0.8em;">${escapeHtml(locationText)}</p>
             <button
-              data-lightbox-url="${photo.url}"
-              data-lightbox-caption="${photo.caption || ''}"
+              data-lightbox-url="${url}"
+              data-lightbox-caption="${caption}"
               style="display:inline-block;margin-top:6px;padding:4px 10px;font-size:0.8em;color:#667eea;background:none;border:1px solid #667eea;border-radius:4px;cursor:pointer;font-weight:500;"
             >
               🔍 View full photo

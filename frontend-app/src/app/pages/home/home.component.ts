@@ -9,7 +9,13 @@ import {
   ChangeDetectorRef,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { MapComponent, MapMarker, MapOverlay, OverlayClickEvent } from '@shared/components';
+import {
+  escapeHtml,
+  MapComponent,
+  MapMarker,
+  MapOverlay,
+  OverlayClickEvent,
+} from '@shared/components';
 import { CountryService, Country } from '../../services/country.service';
 import { Subject, EMPTY } from 'rxjs';
 import { switchMap, takeUntil } from 'rxjs/operators';
@@ -76,7 +82,7 @@ export class HomeComponent implements OnInit, OnDestroy {
         title: c.name,
         popup: `
           <div style="text-align: center; min-width: 120px;">
-            <strong style="font-size: 1.1em;">${c.name}</strong>
+            <strong style="font-size: 1.1em;">${escapeHtml(c.name)}</strong>
             ${c.last_visited ? `<br/><span style="color: #666;display:inline-flex;align-items:center;gap:3px;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="15" height="15"><circle cx="16" cy="16" r="16" fill="#fff"/><path d="M9 6v2H6v18h20V8h-3V6h-2v2H11V6H9zM7 12h18v10H7V12zm3 2v3h3v-3h-3zm5 0v3h3v-3h-3zm5 0v3h3v-3h-3zm-10 5v3h3v-3h-3zm5 0v3h3v-3h-3z" fill="#1f2937"/></svg> ${new Date(c.last_visited).toLocaleDateString()}</span>` : ''}
           </div>
         `,

@@ -22,9 +22,9 @@ import { MatDatepickerModule, MatDatepicker } from '@angular/material/datepicker
 import { MatNativeDateModule, MAT_DATE_FORMATS } from '@angular/material/core';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { forkJoin, of } from 'rxjs';
+import { EMPTY, forkJoin, of, Subject } from 'rxjs';
 import { switchMap, tap, catchError } from 'rxjs/operators';
-import { MapComponent, MapCoordinates, MapMarker } from '@shared/components';
+import { escapeHtml, MapComponent, MapCoordinates, MapMarker } from '@shared/components';
 import { CoordinatePickerLinkComponent } from '../../components/coordinate-picker-link/coordinate-picker-link.component';
 import { PhotoGalleryComponent } from '../../components/photo-gallery/photo-gallery.component';
 import { AttractionsService } from '../../services/attractions.service';
@@ -33,6 +33,11 @@ import { StatesService } from '../../services/states.service';
 import { GeocodeService } from '../../services/geocode.service';
 import { InfoService, InfoResult } from '../../services/info.service';
 import { Country, State, AttractionType, AttractionAlias } from '../../interfaces';
+
+interface StateRequest {
+  countryId: number | null;
+  selectedIds: number[];
+}
 
 const MONTH_YEAR_FORMATS = {
   parse: { dateInput: 'MM/YYYY' },
@@ -95,6 +100,11 @@ export class AttractionEditComponent implements OnInit {
   countries = signal<Country[]>([]);
   states = signal<State[]>([]);
   loadingStates = signal(false);
+  statesError = signal(false);
+  // Saving replaces every state assignment, so it has to wait until they are known.
+  statesPending = computed(() => this.loadingStates() || this.statesError());
+  private readonly stateRequests = new Subject<StateRequest>();
+  private lastStateRequest: StateRequest | null = null;
   selectedCountryName = signal<string>('');
   // Show the state field whenever the selected country has any states in the DB.
   showStates = computed(() => this.states().length > 0 || this.loadingStates());
@@ -117,6 +127,7 @@ export class AttractionEditComponent implements OnInit {
       this.attractionId = +id;
     }
 
+    this.listenForStateRequests();
     this.loadInitialData();
     this.listenForCountryChanges();
 
@@ -145,7 +156,7 @@ export class AttractionEditComponent implements OnInit {
 
   /**
    * Load countries (always) and attraction (in edit mode) in parallel via forkJoin.
-   * Once both resolve, patch the form and chain into loading states if needed.
+   * Once both resolve, patch the form and request the country's states.
    */
   private loadInitialData(): void {
     this.loading.set(true);
@@ -165,15 +176,26 @@ export class AttractionEditComponent implements OnInit {
           this.attractionTypes.set(types.types);
 
           if (attraction) {
-            this.form.patchValue({
-              name: attraction.name,
-              country_id: attraction.country_id,
-              lat: attraction.lat,
-              lng: attraction.lng,
-              type_ids: attraction.types?.map((t) => t.id) ?? [],
-              last_visited: this.parseDate(attraction.last_visited),
-              wiki_term: attraction.wiki_term || '',
-            });
+            // Not a user change, so skip the country listener: it clears the states.
+            this.form.patchValue(
+              {
+                name: attraction.name,
+                country_id: attraction.country_id,
+                lat: attraction.lat,
+                lng: attraction.lng,
+                type_ids: attraction.types?.map((t) => t.id) ?? [],
+                last_visited: this.parseDate(attraction.last_visited),
+                wiki_term: attraction.wiki_term || '',
+              },
+              { emitEvent: false }
+            );
+            // Prefer `states[]`; fall back to legacy `state_id` for old data.
+            const stateIds = attraction.states?.length
+              ? attraction.states.map((s) => s.id)
+              : attraction.state_id
+                ? [attraction.state_id]
+                : [];
+            this.loadStates(attraction.country_id ?? null, stateIds);
             this.updateMapFromForm();
             if (attraction.aliases) {
               this.aliases.set(attraction.aliases);
@@ -181,41 +203,6 @@ export class AttractionEditComponent implements OnInit {
               this.loadAliases();
             }
           }
-        }),
-        // Load states for the current country (if any)
-        switchMap(({ countries, attraction }) => {
-          const countryId = attraction?.country_id;
-          const country = countryId
-            ? countries.countries.find((c) => c.id === countryId)
-            : undefined;
-
-          if (country) {
-            this.selectedCountryName.set(country.name);
-            this.loadingStates.set(true);
-            return this.statesService.getAllStates('name').pipe(
-              tap((res) => {
-                this.states.set(
-                  res.states.filter((s) => Number(s.country_id) === Number(countryId))
-                );
-                this.loadingStates.set(false);
-                // Patch state_ids after states are loaded so the multi-select can match.
-                // Prefer new `states[]` field; fall back to legacy `state_id` for old data.
-                const ids =
-                  attraction?.states && attraction.states.length > 0
-                    ? attraction.states.map((s) => s.id)
-                    : attraction?.state_id
-                      ? [attraction.state_id]
-                      : [];
-                this.form.patchValue({ state_ids: ids });
-              }),
-              catchError(() => {
-                this.states.set([]);
-                this.loadingStates.set(false);
-                return of(undefined);
-              })
-            );
-          }
-          return of(undefined);
         })
       )
       .subscribe({
@@ -239,41 +226,53 @@ export class AttractionEditComponent implements OnInit {
       });
   }
 
-  /**
-   * When the user changes country after initial load, reload states for the
-   * newly selected country. Uses switchMap to cancel any in-flight request.
-   */
+  /** When the user changes country, clear the state selection and load that country's states. */
   private listenForCountryChanges(): void {
     this.form
       .get('country_id')
-      ?.valueChanges.pipe(
-        takeUntilDestroyed(this.destroyRef),
-        tap((countryId) => {
-          const country = this.countries().find((c) => c.id === countryId);
-          this.selectedCountryName.set(country?.name || '');
-          // Reset state selection whenever the country changes
+      ?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((countryId) => this.loadStates(countryId, []));
+  }
+
+  /** Load states for one country at a time. A newer request cancels the one in flight. */
+  private listenForStateRequests(): void {
+    this.stateRequests
+      .pipe(
+        switchMap(({ countryId, selectedIds }) => {
+          this.states.set([]);
+          this.statesError.set(false);
           this.form.get('state_ids')?.setValue([], { emitEvent: false });
-        }),
-        switchMap((countryId) => {
-          if (!countryId) {
-            this.states.set([]);
-            return of(undefined);
-          }
-          this.loadingStates.set(true);
+          this.loadingStates.set(!!countryId);
+          if (!countryId) return EMPTY;
+
           return this.statesService.getAllStates('name').pipe(
             tap((res) => {
               this.states.set(res.states.filter((s) => Number(s.country_id) === Number(countryId)));
+              // Set the selection after the options exist so the multi-select can match them.
+              this.form.get('state_ids')?.setValue(selectedIds, { emitEvent: false });
               this.loadingStates.set(false);
             }),
             catchError(() => {
-              this.states.set([]);
               this.loadingStates.set(false);
-              return of(undefined);
+              this.statesError.set(true);
+              return EMPTY;
             })
           );
-        })
+        }),
+        takeUntilDestroyed(this.destroyRef)
       )
       .subscribe();
+  }
+
+  private loadStates(countryId: number | null, selectedIds: number[]): void {
+    this.selectedCountryName.set(this.countries().find((c) => c.id === countryId)?.name || '');
+    this.lastStateRequest = { countryId, selectedIds };
+    this.stateRequests.next(this.lastStateRequest);
+  }
+
+  /** Repeat the failed request, keeping the state assignments it was meant to select. */
+  retryLoadStates(): void {
+    if (this.lastStateRequest) this.stateRequests.next(this.lastStateRequest);
   }
 
   private parseDate(value: string | undefined): Date | null {
@@ -307,7 +306,7 @@ export class AttractionEditComponent implements OnInit {
             lat: latNum,
             lng: lngNum,
             title: this.form.get('name')?.value || 'Attraction',
-            popup: `<strong>${this.form.get('name')?.value || 'Attraction'}</strong><br/>Lat: ${latNum}, Lng: ${lngNum}`,
+            popup: `<strong>${escapeHtml(this.form.get('name')?.value || 'Attraction')}</strong><br/>Lat: ${latNum}, Lng: ${lngNum}`,
           },
         ]);
         return;
@@ -394,6 +393,7 @@ export class AttractionEditComponent implements OnInit {
       this.form.markAllAsTouched();
       return;
     }
+    if (this.statesPending()) return;
 
     this.saving.set(true);
     const formValue = this.form.value;

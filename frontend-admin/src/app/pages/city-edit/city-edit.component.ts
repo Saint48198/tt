@@ -27,7 +27,7 @@ import { MatNativeDateModule, MAT_DATE_FORMATS } from '@angular/material/core';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { MapComponent, MapCoordinates, MapMarker } from '@shared/components';
+import { escapeHtml, MapComponent, MapCoordinates, MapMarker } from '@shared/components';
 import { HasUnsavedChanges } from '@shared/services';
 import { CoordinatePickerLinkComponent } from '../../components/coordinate-picker-link/coordinate-picker-link.component';
 import { PhotoGalleryComponent } from '../../components/photo-gallery/photo-gallery.component';
@@ -348,7 +348,7 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
             lat: latNum,
             lng: lngNum,
             title: this.form.get('name')?.value || 'City',
-            popup: `<strong>${this.form.get('name')?.value || 'City'}</strong><br/>Lat: ${latNum}, Lng: ${lngNum}`,
+            popup: `<strong>${escapeHtml(this.form.get('name')?.value || 'City')}</strong><br/>Lat: ${latNum}, Lng: ${lngNum}`,
           },
         ]);
         return;

@@ -1,6 +1,6 @@
 import { requireAdmin } from '../utils/authUtil';
 import { Router, Request, Response } from 'express';
-import { execSync, spawnSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import { promises as fs } from 'fs';
 import path from 'path';
 import archiver from 'archiver';
@@ -18,6 +18,19 @@ declare global {
 
 const router = Router();
 const xmlParser = new xml2js.Parser();
+const EXIFTOOL_WRITE_PATH = '/opt/homebrew/bin/exiftool';
+
+// Uploaded names are only labels. Files on disk get a name made here.
+function tempFileName(index: number, uploadedName: string): string {
+  const ext = path.extname(uploadedName).toLowerCase();
+  return `image-${index}${/^\.[a-z0-9]{1,8}$/.test(ext) ? ext : ''}`;
+}
+
+// ZIP entries keep the uploaded name without any directory part.
+function zipEntryName(uploadedName: string): string {
+  const base = path.posix.basename(uploadedName.replace(/\\/g, '/'));
+  return base === '' || base === '.' || base === '..' ? 'image' : base;
+}
 
 // Check if exiftool is available
 function isExiftoolAvailable(): boolean {
@@ -149,7 +162,7 @@ router.use(
 
 // POST /api/gpx-geotag - Process files and return geotagged versions or preview
 router.post('/api/gpx-geotag', async (req: Request, res: Response) => {
-  const tempDir = path.join(os.tmpdir(), `geotag-${Date.now()}`);
+  let tempDir: string | undefined;
 
   try {
     // Check if exiftool is available
@@ -162,7 +175,7 @@ router.post('/api/gpx-geotag', async (req: Request, res: Response) => {
     }
 
     // Create temp directory
-    await fs.mkdir(tempDir, { recursive: true });
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'geotag-'));
 
     // Get files and form data
     if (!req.files) {
@@ -205,9 +218,10 @@ router.post('/api/gpx-geotag', async (req: Request, res: Response) => {
     );
 
     // Process each image
-    for (const imageFile of images) {
-      const imagePath = path.join(tempDir, imageFile.name);
-      const outputPath = path.join(tempDir, `output_${imageFile.name}`);
+    for (const [index, imageFile] of images.entries()) {
+      const tempName = tempFileName(index, imageFile.name);
+      const imagePath = path.join(tempDir, tempName);
+      const outputPath = path.join(tempDir, `output-${tempName}`);
       const fileExt = path.extname(imageFile.name).toLowerCase();
       const isCR2 = fileExt === '.cr2';
 
@@ -218,7 +232,7 @@ router.post('/api/gpx-geotag', async (req: Request, res: Response) => {
         // Read EXIF date using exiftool
         let exifDate;
         try {
-          const exifOutput = execSync(`exiftool -s3 -DateTimeOriginal "${imagePath}"`, {
+          const exifOutput = execFileSync('exiftool', ['-s3', '-DateTimeOriginal', imagePath], {
             encoding: 'utf-8',
             stdio: ['pipe', 'pipe', 'pipe'],
           }).trim();
@@ -239,7 +253,7 @@ router.post('/api/gpx-geotag', async (req: Request, res: Response) => {
           const errMsg = (e as Error).message;
           let reason = 'Failed to read EXIF data';
 
-          if (errMsg.includes('command not found')) {
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
             reason = 'exiftool not installed';
           } else if (isCR2) {
             reason = `CR2 processing error: ${errMsg.substring(0, 50)}...`;
@@ -295,26 +309,30 @@ router.post('/api/gpx-geotag', async (req: Request, res: Response) => {
         const lon = Math.abs(gpsData.lon);
         const lonRef = gpsData.lon >= 0 ? 'E' : 'W';
 
-        // Use full path to exiftool
-        const exiftoolPath = '/opt/homebrew/bin/exiftool';
-        let exiftoolCmd = `${exiftoolPath} -overwrite_original -GPSLatitude=${lat} -GPSLatitudeRef=${latRef} -GPSLongitude=${lon} -GPSLongitudeRef=${lonRef}`;
+        // Passed as an argument list, so no shell ever parses these values
+        const exiftoolArgs = [
+          '-overwrite_original',
+          `-GPSLatitude=${lat}`,
+          `-GPSLatitudeRef=${latRef}`,
+          `-GPSLongitude=${lon}`,
+          `-GPSLongitudeRef=${lonRef}`,
+        ];
 
         if (gpsData.ele !== null) {
           const ele = Math.abs(gpsData.ele);
           const eleRef = gpsData.ele >= 0 ? '0' : '1';
-          exiftoolCmd += ` -GPSAltitude=${ele} -GPSAltitudeRef=${eleRef}`;
+          exiftoolArgs.push(`-GPSAltitude=${ele}`, `-GPSAltitudeRef=${eleRef}`);
         }
 
-        exiftoolCmd += ` "${outputPath}"`;
+        exiftoolArgs.push(outputPath);
 
         console.log(`\n[Processing] File: ${imageFile.name}`);
-        console.log(`  [exiftool command] ${exiftoolCmd}`);
+        console.log(`  [exiftool arguments] ${exiftoolArgs.join(' ')}`);
 
         try {
-          const result = execSync(exiftoolCmd, {
+          const result = execFileSync(EXIFTOOL_WRITE_PATH, exiftoolArgs, {
             encoding: 'utf-8',
             maxBuffer: 10 * 1024 * 1024,
-            shell: '/bin/bash',
           });
           console.log(`✓ exiftool STDOUT: ${result.trim().substring(0, 150)}`);
 
@@ -351,8 +369,11 @@ router.post('/api/gpx-geotag', async (req: Request, res: Response) => {
 
         // Verify GPS data was actually written
         try {
-          const verifyCmd = `exiftool -GPSLatitude -GPSLongitude "${outputPath}"`;
-          const verifyResult = execSync(verifyCmd, { encoding: 'utf-8' });
+          const verifyResult = execFileSync(
+            'exiftool',
+            ['-GPSLatitude', '-GPSLongitude', outputPath],
+            { encoding: 'utf-8' }
+          );
           if (!verifyResult.includes('GPS')) {
             console.warn(`Warning: GPS tags may not have been written to ${imageFile.name}`);
           }
@@ -439,14 +460,14 @@ router.post('/api/gpx-geotag', async (req: Request, res: Response) => {
 
       // Add updated files
       for (const [name, data] of outputFiles) {
-        archive.append(data, { name });
+        archive.append(data, { name: zipEntryName(name) });
       }
 
       // Add failed files (unmodified)
       for (const item of results.failed) {
         for (const imageFile of images) {
           if (imageFile.name === item.name) {
-            archive.append(imageFile.data, { name: `FAILED_${item.name}` });
+            archive.append(imageFile.data, { name: `FAILED_${zipEntryName(item.name)}` });
           }
         }
       }
@@ -481,7 +502,7 @@ router.post('/api/gpx-geotag', async (req: Request, res: Response) => {
 
     // Attempt cleanup even on error
     try {
-      await fs.rm(tempDir, { recursive: true, force: true });
+      if (tempDir) await fs.rm(tempDir, { recursive: true, force: true });
     } catch {
       // Ignore cleanup errors
     }

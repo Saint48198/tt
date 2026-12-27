@@ -20,7 +20,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { FormsModule } from '@angular/forms';
-import { MapComponent, MapMarker } from '@shared/components';
+import { escapeHtml, MapComponent, MapMarker } from '@shared/components';
 import { CitiesService } from '../../../services/cities.service';
 import { CountriesService } from '../../../services/countries.service';
 import { StatesService } from '../../../services/states.service';
@@ -128,7 +128,7 @@ export class LocationTabComponent implements AfterViewInit, OnDestroy {
           lat,
           lng,
           title: cap,
-          popup: `<b>${cap}</b><br/>Lat: ${lat.toFixed(5)}, Lng: ${lng.toFixed(5)}`,
+          popup: `<b>${escapeHtml(cap)}</b><br/>Lat: ${lat.toFixed(5)}, Lng: ${lng.toFixed(5)}`,
         },
       ];
     }

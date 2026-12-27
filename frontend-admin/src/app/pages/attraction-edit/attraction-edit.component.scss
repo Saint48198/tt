@@ -55,6 +55,14 @@
   }
 }
 
+.states-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  color: #b91c1c;
+}
+
 .form-row-with-action {
   display: flex;
   align-items: flex-start;

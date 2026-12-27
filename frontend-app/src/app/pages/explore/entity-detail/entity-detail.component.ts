@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { MapComponent, MapMarker, PhotoGridComponent } from '@shared/components';
+import { escapeHtml, MapComponent, MapMarker, PhotoGridComponent } from '@shared/components';
 import { attractionMarkerColor } from '../attraction-marker-color';
 import { ExploreDetailService } from '../../../services/explore.service';
 
@@ -29,7 +29,7 @@ export class EntityDetailComponent {
         lat: e.lat,
         lng: e.lng,
         title: e.name,
-        popup: `<strong>${e.name}</strong>`,
+        popup: `<strong>${escapeHtml(e.name)}</strong>`,
         color: attraction ? attractionMarkerColor(attraction) : undefined,
       },
     ];
