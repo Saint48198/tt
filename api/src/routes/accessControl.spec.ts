@@ -12,8 +12,6 @@ import photos from './photos';
 import cities from './cities';
 import attractions from './attractions';
 import tags from './tags';
-import { cityService } from '../services/cityService';
-import { attractionService } from '../services/attractionService';
 import { photoUrl } from '../utils/photoStorage';
 import session from './session';
 import { sessionService } from '../services/sessionService';
@@ -115,10 +113,12 @@ it.each([
   'POST photos/add/cities/2',
   'POST photos/bulk/add',
   'DELETE photos/remove/cities/2',
+  'POST cities',
   'PUT cities/2',
   'DELETE cities/2',
   'POST cities/2/aliases',
   'DELETE cities/2/aliases/3',
+  'POST attractions',
   'PUT attractions/2',
   'DELETE attractions/2',
   'POST attractions/2/aliases',
@@ -259,17 +259,6 @@ describe('signed-in users who are not admins', () => {
     const body = { entityType: 'cities', entityId: 3, photos: [own], userId: '2' };
     expect((await request('POST', 'photos/bulk/add', memberToken, body)).status).toBe(201);
     expect(photoService.bulkAddPhotos).toHaveBeenCalledWith({ ...body, userId: '1' });
-  });
-
-  it.each(['cities', 'attractions'])('adds %s', async (entity) => {
-    const spies = [
-      jest.spyOn(cityService, 'createCity').mockResolvedValue({ id: 5 }),
-      jest.spyOn(attractionService, 'createAttraction').mockResolvedValue({ id: 5 }),
-    ];
-    const body = { name: 'Rome', country_id: 1, lat: 41.9, lng: 12.5 };
-    expect((await request('POST', entity, undefined, body)).status).toBe(401);
-    expect((await request('POST', entity, memberToken, body)).status).toBe(201);
-    spies.forEach((spy) => spy.mockRestore());
   });
 
   it.each(['photos/suggest-titles', 'tags/suggest'])(

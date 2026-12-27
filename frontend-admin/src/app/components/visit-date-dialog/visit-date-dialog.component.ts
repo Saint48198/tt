@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MAT_DATE_FORMATS, MatNativeDateModule } from '@angular/material/core';
+import { provideNativeDateAdapter } from '@angular/material/core';
 import { MatDatepicker, MatDatepickerModule } from '@angular/material/datepicker';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -43,11 +43,11 @@ export interface VisitDateDialogResult {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
-    MatNativeDateModule,
   ],
   templateUrl: './visit-date-dialog.component.html',
   styleUrl: './visit-date-dialog.component.scss',
-  providers: [{ provide: MAT_DATE_FORMATS, useValue: MONTH_YEAR_FORMATS }],
+  // On the component itself, because the calendar opens outside the dialog.
+  providers: [provideNativeDateAdapter(MONTH_YEAR_FORMATS)],
 })
 export class VisitDateDialogComponent {
   private readonly dialogRef =

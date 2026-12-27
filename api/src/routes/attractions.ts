@@ -1,4 +1,4 @@
-import { requireAdmin, requireUser } from '../utils/authUtil';
+import { requireAdmin } from '../utils/authUtil';
 import { hasCoordinates } from '../utils/coordinates';
 import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
@@ -115,7 +115,7 @@ router.get('/api/attractions', async (req: Request, res: Response) => {
 });
 
 // POST /api/attractions
-router.post('/api/attractions', requireUser, async (req: Request, res: Response) => {
+router.post('/api/attractions', requireAdmin, async (req: Request, res: Response) => {
   const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
     req.body;
 

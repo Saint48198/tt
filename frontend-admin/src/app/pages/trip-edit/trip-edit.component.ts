@@ -92,7 +92,7 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
   private readonly snackBar = inject(MatSnackBar);
   private readonly datePipe = inject(DatePipe);
   private readonly destroyRef = inject(DestroyRef);
-  /** Only admins can add countries. */
+  /** Only admins can add countries and cities. */
   readonly isAdmin = inject(AuthService).hasRole('admin');
 
   form!: FormGroup;

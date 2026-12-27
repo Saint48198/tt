@@ -14,6 +14,12 @@
           <mat-icon>add</mat-icon>
           Add State
         </button>
+      } @else {
+        <!-- Requests are not handled yet, so this button does nothing. -->
+        <button mat-button type="button" color="primary">
+          <mat-icon>outgoing_mail</mat-icon>
+          Request a new state
+        </button>
       }
     </div>
   </div>

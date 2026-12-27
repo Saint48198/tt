@@ -95,7 +95,11 @@ export class LocationTabComponent implements AfterViewInit, OnDestroy {
   creatingState = signal(false);
   stateCreated = signal(false);
 
+  /** Only admins can add cities and states. */
+  private readonly isAdmin = inject(AuthService).hasRole('admin');
+
   canAddCity = computed(() => {
+    if (!this.isAdmin) return false;
     const geo = this.reverseGeo();
     return (
       geo?.city != null &&
@@ -105,9 +109,6 @@ export class LocationTabComponent implements AfterViewInit, OnDestroy {
       this.resolvedCountry() != null
     );
   });
-
-  /** Only admins manage states. */
-  private readonly isAdmin = inject(AuthService).hasRole('admin');
 
   canAddState = computed(() => {
     if (!this.isAdmin) return false;

@@ -68,12 +68,14 @@ describe('Access to the admin panel', () => {
       '/countries/1',
       '/states/1',
       '/cities/1',
+      '/cities/new',
       '/attractions/1',
+      '/attractions/new',
     ]) {
       await harness.navigateByUrl(path);
       expect(TestBed.inject(Router).url).toBe('/photos');
     }
-    for (const path of ['/countries', '/states', '/cities', '/cities/new', '/trips']) {
+    for (const path of ['/countries', '/states', '/cities', '/attractions', '/trips']) {
       await harness.navigateByUrl(path);
       expect(TestBed.inject(Router).url).toBe(path);
     }
@@ -86,22 +88,28 @@ describe('Access to the admin panel', () => {
   });
 
   it.each([
-    ['user', ['edit_calendar']],
-    ['admin', ['edit', 'delete']],
-  ])('shows %s the actions %j for each place', (role, actions) => {
+    ['user', ['edit_calendar'], 'Request a new'],
+    ['admin', ['edit', 'delete'], 'Add'],
+  ])('shows %s the actions %j for each place', (role, actions, headerButton) => {
     signIn(role);
     const place = { id: 1, name: 'Rome', lat: 1, lng: 2, country_id: 1 };
-    for (const list of [
-      CountriesListComponent,
-      StatesListComponent,
-      CitiesListComponent,
-      AttractionsListComponent,
-    ]) {
+    for (const [list, type] of [
+      [CountriesListComponent, 'country'],
+      [StatesListComponent, 'state'],
+      [CitiesListComponent, 'city'],
+      [AttractionsListComponent, 'attraction'],
+    ] as const) {
       const fixture = TestBed.createComponent<{ dataSource: { data: unknown[] } }>(list);
       fixture.componentInstance.dataSource.data = [place];
       fixture.detectChanges();
       const icons = (fixture.nativeElement as HTMLElement).querySelectorAll('td mat-icon');
       expect(Array.from(icons, (icon) => icon.textContent?.trim())).toEqual(actions);
+      const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '.header-actions button.mat-mdc-button-base'
+      );
+      const label = buttons[0].textContent?.replace(/\s+/g, ' ').trim().toLowerCase();
+      expect(buttons).toHaveLength(1);
+      expect(label).toContain(`${headerButton} ${type}`.toLowerCase());
     }
   });
 
@@ -113,7 +121,14 @@ describe('Access to the admin panel', () => {
     const dialog = TestBed.inject(MatDialog).openDialogs[0];
     const window = dialog.componentInstance as VisitDateDialogComponent;
     expect(window.date.value).toEqual(new Date(2024, 4, 1));
-    window.date.setValue(new Date(2023, 10, 1));
+    const click = async (selector: string, text = '') => {
+      await new Promise((resolve) => setTimeout(resolve));
+      const matches = Array.from(document.querySelectorAll<HTMLElement>(selector));
+      matches.find((element) => element.textContent?.trim().startsWith(text))?.click();
+    };
+    await click('app-visit-date-dialog input');
+    await click('.mat-calendar-body-cell', '2023');
+    await click('.mat-calendar-body-cell', 'NOV');
     window.save();
     await new Promise((resolve) => dialog.afterClosed().subscribe(resolve));
     const request = TestBed.inject(HttpTestingController).expectOne('/api/visits/city/4');

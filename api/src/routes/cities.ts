@@ -1,4 +1,4 @@
-import { requireAdmin, requireUser } from '../utils/authUtil';
+import { requireAdmin } from '../utils/authUtil';
 import { hasCoordinates } from '../utils/coordinates';
 import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
@@ -45,7 +45,7 @@ router.get('/api/cities', async (req: Request, res: Response) => {
 });
 
 // POST /api/cities
-router.post('/api/cities', requireUser, async (req: Request, res: Response) => {
+router.post('/api/cities', requireAdmin, async (req: Request, res: Response) => {
   const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = req.body;
 
   if (!name || !country_id || !hasCoordinates(lat, lng)) {

@@ -101,7 +101,7 @@ export const appRoutes: Route[] = [
     title: 'Add City',
     loadComponent: () =>
       import('./pages/city-edit/city-edit.component').then((m) => m.CityEditComponent),
-    canActivate: [authGuard],
+    ...adminOnly,
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -137,7 +137,7 @@ export const appRoutes: Route[] = [
       import('./pages/attraction-edit/attraction-edit.component').then(
         (m) => m.AttractionEditComponent
       ),
-    canActivate: [authGuard],
+    ...adminOnly,
   },
   {
     path: 'attractions/:id',

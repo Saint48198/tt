@@ -568,7 +568,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCityFor() !== 'from') {
+          @if (isAdmin && addingNewCityFor() !== 'from') {
             <button mat-button class="add-new-link" (click)="startAddCity('from')">
               <mat-icon>add</mat-icon> Add new city
             </button>
@@ -638,7 +638,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCityFor() !== 'to') {
+          @if (isAdmin && addingNewCityFor() !== 'to') {
             <button mat-button class="add-new-link" (click)="startAddCity('to')">
               <mat-icon>add</mat-icon> Add new city
             </button>
@@ -767,7 +767,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCityFor() !== 'city') {
+          @if (isAdmin && addingNewCityFor() !== 'city') {
             <button mat-button class="add-new-link" (click)="startAddCity('city')">
               <mat-icon>add</mat-icon> Add new city
             </button>
@@ -842,7 +842,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCityFor() !== 'pickupLocation') {
+          @if (isAdmin && addingNewCityFor() !== 'pickupLocation') {
             <button mat-button class="add-new-link" (click)="startAddCity('pickupLocation')">
               <mat-icon>add</mat-icon> Add new city
             </button>
@@ -866,7 +866,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCityFor() !== 'dropoffLocation') {
+          @if (isAdmin && addingNewCityFor() !== 'dropoffLocation') {
             <button mat-button class="add-new-link" (click)="startAddCity('dropoffLocation')">
               <mat-icon>add</mat-icon> Add new city
             </button>
@@ -909,7 +909,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCityFor() !== 'from') {
+          @if (isAdmin && addingNewCityFor() !== 'from') {
             <button mat-button class="add-new-link" (click)="startAddCity('from')">
               <mat-icon>add</mat-icon> Add new city
             </button>
@@ -976,7 +976,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCityFor() !== 'to') {
+          @if (isAdmin && addingNewCityFor() !== 'to') {
             <button mat-button class="add-new-link" (click)="startAddCity('to')">
               <mat-icon>add</mat-icon> Add new city
             </button>
@@ -1046,7 +1046,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCityFor() !== 'from') {
+          @if (isAdmin && addingNewCityFor() !== 'from') {
             <button mat-button class="add-new-link" (click)="startAddCity('from')">
               <mat-icon>add</mat-icon> Add new city
             </button>
@@ -1113,7 +1113,7 @@
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (addingNewCityFor() !== 'to') {
+          @if (isAdmin && addingNewCityFor() !== 'to') {
             <button mat-button class="add-new-link" (click)="startAddCity('to')">
               <mat-icon>add</mat-icon> Add new city
             </button>

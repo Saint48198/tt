@@ -9,10 +9,18 @@
       >
         Show Disabled
       </mat-slide-toggle>
-      <button mat-raised-button color="primary" routerLink="/cities/new">
-        <mat-icon>add</mat-icon>
-        Add City
-      </button>
+      @if (isAdmin) {
+        <button mat-raised-button color="primary" routerLink="/cities/new">
+          <mat-icon>add</mat-icon>
+          Add City
+        </button>
+      } @else {
+        <!-- Requests are not handled yet, so this button does nothing. -->
+        <button mat-button type="button" color="primary">
+          <mat-icon>outgoing_mail</mat-icon>
+          Request a new city
+        </button>
+      }
     </div>
   </div>
 
