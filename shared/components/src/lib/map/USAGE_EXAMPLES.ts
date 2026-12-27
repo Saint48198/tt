@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { MapComponent, MapMarker, MapOverlay } from './map.component';
 import * as GeoJSON from 'geojson';
 
@@ -7,6 +7,8 @@ import * as GeoJSON from 'geojson';
  * This demonstrates how to use the map component with real-world data
  */
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'lib-location-map',
   imports: [MapComponent],
   template: `
@@ -281,6 +283,8 @@ export const EXAMPLE_DIRECT_USAGE = `
 import { MapComponent, MapMarker, MapOverlay } from '@tt/shared/components';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-custom-map',
   imports: [MapComponent],
   template: \`

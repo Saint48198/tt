@@ -1,10 +1,12 @@
-import { Component, inject, isDevMode } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, isDevMode } from '@angular/core';
 import { RouterModule, Router } from '@angular/router';
 import { AsyncPipe } from '@angular/common';
 import { HeaderComponent, FooterComponent } from '@shared/components';
 import { AuthService } from '@shared/services';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterModule, AsyncPipe, HeaderComponent, FooterComponent],
   selector: 'app-root',
   templateUrl: './app.html',

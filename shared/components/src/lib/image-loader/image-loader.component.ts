@@ -1,8 +1,16 @@
-import { Component, input, signal, OnChanges, SimpleChanges } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  input,
+  signal,
+  OnChanges,
+  SimpleChanges,
+} from '@angular/core';
 
 @Component({
   selector: 'lib-image-loader',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '[class.cover-mode]': 'cover()',
   },

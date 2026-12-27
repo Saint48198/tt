@@ -52,9 +52,9 @@ describe('Photos list sorting and editing', () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
       }
     );
     vi.stubGlobal(
@@ -63,8 +63,8 @@ describe('Photos list sorting and editing', () => {
         constructor(callback: IntersectionObserverCallback) {
           onIntersection = callback;
         }
-        observe() {}
-        disconnect() {}
+        observe = vi.fn();
+        disconnect = vi.fn();
       }
     );
 
@@ -149,7 +149,8 @@ describe('Photos list sorting and editing', () => {
     dialogClosed.next({ updated: true });
 
     const gallery = fixture.nativeElement as HTMLElement;
-    const renderedPhoto = gallery.querySelector<HTMLElement>('.photo-card:last-child')!;
+    const renderedPhoto = gallery.querySelector<HTMLElement>('.photo-card:last-child');
+    if (!renderedPhoto) throw new Error('Expected a rendered photo card');
     renderedPhoto.scrollIntoView = scrollIntoView;
     fixture.detectChanges();
 

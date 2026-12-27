@@ -1,4 +1,12 @@
-import { Component, Input, OnChanges, SimpleChanges, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Input,
+  OnChanges,
+  SimpleChanges,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
@@ -18,6 +26,8 @@ import {
 import { ImageLoaderComponent } from '@shared/components';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-photo-gallery',
   imports: [
     FormsModule,
@@ -213,7 +223,7 @@ export class PhotoGalleryComponent implements OnChanges {
           latitude: img.exif?.latitude ?? null,
           longitude: img.exif?.longitude ?? null,
         }));
-        this.photosService.bulkAddPhotos(this.entityType, this.entityId!, photos).subscribe({
+        this.photosService.bulkAddPhotos(this.entityType, this.entityId, photos).subscribe({
           next: () => this.loadPhotos(),
           error: (err) => {
             this.snackBar.open(err?.error?.error || 'Failed to assign photos', 'Close', {

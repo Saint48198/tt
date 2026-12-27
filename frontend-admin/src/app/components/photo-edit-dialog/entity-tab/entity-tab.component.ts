@@ -1,4 +1,12 @@
-import { Component, DestroyRef, inject, signal, computed, OnInit } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  signal,
+  computed,
+  OnInit,
+} from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { forkJoin, of, combineLatest } from 'rxjs';
 import { switchMap, tap, skip } from 'rxjs/operators';
@@ -33,6 +41,8 @@ interface CityOption extends EntityOption {
 // No longer restricted to specific countries — states are loaded for any country that has them in the DB
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-entity-tab',
   imports: [
     FormsModule,

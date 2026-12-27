@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnInit,
@@ -32,6 +33,8 @@ interface TripRow extends Trip {
 }
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-trips-list',
   imports: [
     DatePipe,
@@ -103,7 +106,7 @@ export class TripsListComponent implements OnInit, AfterViewInit {
   }
 
   private parsePlan(trip: Trip): Trip {
-    let plan = trip.plan as any;
+    let plan: unknown = trip.plan;
     if (typeof plan === 'string') {
       try {
         plan = JSON.parse(plan);

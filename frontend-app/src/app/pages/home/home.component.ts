@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   inject,
   OnInit,
@@ -14,6 +15,8 @@ import { Subject, EMPTY } from 'rxjs';
 import { switchMap, takeUntil } from 'rxjs/operators';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-home',
   imports: [MapComponent],
   templateUrl: './home.component.html',
@@ -66,10 +69,10 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   private buildMarkers(countries: Country[]): MapMarker[] {
     return countries
-      .filter((c) => c.lat != null && c.lng != null)
+      .filter((c): c is Country & { lat: number; lng: number } => c.lat != null && c.lng != null)
       .map((c) => ({
-        lat: c.lat!,
-        lng: c.lng!,
+        lat: c.lat,
+        lng: c.lng,
         title: c.name,
         popup: `
           <div style="text-align: center; min-width: 120px;">

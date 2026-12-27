@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnInit,
@@ -22,10 +23,24 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { CountriesService } from '../../services/countries.service';
-import { Country } from '../../interfaces';
+import { Country, CountryListParams } from '../../interfaces';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
 
+const sortFields = [
+  'name',
+  'abbreviation',
+  'region',
+  'lat',
+  'lng',
+  'slug',
+  'sub_region',
+  'last_visited',
+  'geo_map_id',
+] satisfies CountryListParams['sortBy'][];
+
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-countries-list',
   imports: [
     DatePipe,
@@ -83,7 +98,7 @@ export class CountriesListComponent implements OnInit, AfterViewInit {
       .getCountries({
         page,
         limit,
-        sortBy: sortBy as any,
+        sortBy: sortFields.find((field) => field === sortBy) ?? 'name',
         sortOrder,
         includeDisabled: this.includeDisabled(),
       })

@@ -1,10 +1,12 @@
-import { Component, DestroyRef, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { AuthService } from '@shared/services';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-login',
   imports: [ReactiveFormsModule],
   templateUrl: './login.component.html',
@@ -22,16 +24,16 @@ export class LoginComponent {
     password: ['', [Validators.required]],
   });
 
-  isLoading = false;
-  errorMessage = '';
+  readonly isLoading = signal(false);
+  readonly errorMessage = signal('');
 
   onSubmit(): void {
     if (this.loginForm.invalid) {
       return;
     }
 
-    this.isLoading = true;
-    this.errorMessage = '';
+    this.isLoading.set(true);
+    this.errorMessage.set('');
 
     const { username, password } = this.loginForm.value;
 
@@ -46,15 +48,17 @@ export class LoginComponent {
             this.router.navigateByUrl(returnUrl);
           } else {
             const signedOut = await this.authService.logout();
-            this.errorMessage = signedOut
-              ? 'Access denied. Admin privileges required.'
-              : 'Access denied. ' + this.authService.logoutError();
-            this.isLoading = false;
+            this.errorMessage.set(
+              signedOut
+                ? 'Access denied. Admin privileges required.'
+                : 'Access denied. ' + this.authService.logoutError()
+            );
+            this.isLoading.set(false);
           }
         },
         error: (error) => {
-          this.isLoading = false;
-          this.errorMessage = error?.error?.message || 'Login failed. Please try again.';
+          this.isLoading.set(false);
+          this.errorMessage.set(error?.error?.message || 'Login failed. Please try again.');
         },
       });
   }

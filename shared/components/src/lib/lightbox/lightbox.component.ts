@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   input,
   output,
@@ -12,6 +13,8 @@ import {
 import { LightboxPhoto } from './lightbox.types';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'lib-lightbox',
   templateUrl: './lightbox.component.html',
   styleUrl: './lightbox.component.scss',

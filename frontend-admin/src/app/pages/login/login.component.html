@@ -6,9 +6,9 @@
       <p class="subtitle">Administration Portal</p>
     </div>
 
-    @if (errorMessage) {
+    @if (errorMessage()) {
       <div class="error-message">
-        {{ errorMessage }}
+        {{ errorMessage() }}
       </div>
     }
 
@@ -41,8 +41,8 @@
         }
       </div>
 
-      <button type="submit" [disabled]="loginForm.invalid || isLoading" class="login-button">
-        @if (isLoading) {
+      <button type="submit" [disabled]="loginForm.invalid || isLoading()" class="login-button">
+        @if (isLoading()) {
           <span>Signing in...</span>
         } @else {
           <span>Sign In</span>

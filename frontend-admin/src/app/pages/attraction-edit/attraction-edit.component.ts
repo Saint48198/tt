@@ -1,4 +1,12 @@
-import { Component, DestroyRef, OnInit, inject, signal, computed } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  OnInit,
+  inject,
+  signal,
+  computed,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -37,6 +45,8 @@ const MONTH_YEAR_FORMATS = {
 };
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-attraction-edit',
   imports: [
     ReactiveFormsModule,
@@ -496,6 +506,8 @@ export class AttractionEditComponent implements OnInit {
 }
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-confirm-delete-attraction-alias-dialog',
   imports: [MatDialogModule, MatButtonModule],
   template: `

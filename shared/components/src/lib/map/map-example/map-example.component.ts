@@ -1,8 +1,10 @@
-import { Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { MapComponent, MapMarker, MapOverlay } from '../map.component';
 import * as L from 'leaflet';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'lib-map-example',
   imports: [MapComponent],
   templateUrl: './map-example.component.html',

@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { Trip, PlanItem } from '@shared/types';
+import { Trip } from '@shared/types';
 
 export type { Trip, PlanItem } from '@shared/types';
 

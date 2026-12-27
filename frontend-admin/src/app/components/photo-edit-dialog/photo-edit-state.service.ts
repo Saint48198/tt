@@ -8,7 +8,12 @@ import { AdminPhoto } from '../../interfaces';
 @Injectable()
 export class PhotoEditStateService {
   // ── Read-only photo data ──
-  readonly photo = signal<AdminPhoto>(null!);
+  private readonly currentPhoto = signal<AdminPhoto | null>(null);
+  readonly photo = computed(() => {
+    const photo = this.currentPhoto();
+    if (!photo) throw new Error('Initialize the photo editor before reading the photo.');
+    return photo;
+  });
 
   // ── Editable fields ──
   readonly caption = signal<string>('');
@@ -50,7 +55,7 @@ export class PhotoEditStateService {
    * Initialize the state from an AdminPhoto object.
    */
   init(photo: AdminPhoto): void {
-    this.photo.set(photo);
+    this.currentPhoto.set(photo);
     this.caption.set(photo.caption || '');
     this.tags.set([...(photo.tags || [])]);
     this.latitude.set(photo.latitude ?? null);

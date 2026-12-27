@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   inject,
   OnInit,
@@ -34,6 +35,7 @@ import {
 import { PhotoService } from '../../services/photo.service';
 import { attractionMarkerColor } from './attraction-marker-color';
 import { EntityDetailComponent } from './entity-detail/entity-detail.component';
+import { ExploreTileComponent, ExploreTileData } from './explore-tile/explore-tile.component';
 import { EntityListComponent, EntityListItem } from './entity-list/entity-list.component';
 
 type ExploreLevel = 'countries' | 'states' | 'cities' | 'city' | 'attractions' | 'attraction';
@@ -45,6 +47,8 @@ interface BreadcrumbItem {
 }
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-explore',
   imports: [
     MatFormFieldModule,
@@ -56,6 +60,7 @@ interface BreadcrumbItem {
     EntityDetailComponent,
     LightboxComponent,
     EntityListComponent,
+    ExploreTileComponent,
   ],
   templateUrl: './explore.component.html',
   styleUrl: './explore.component.scss',
@@ -202,6 +207,12 @@ export class ExploreComponent implements OnInit, OnDestroy {
       active.includes(filter) ? active.filter((value) => value !== filter) : [...active, filter]
     );
   }
+
+  readonly photoMapTile: ExploreTileData = {
+    name: 'Photos on Map',
+    subtitle: 'View all photos pinned to their locations',
+    icon: 'photo-map',
+  };
 
   // --- EntityListItem mappings ---
   countryItems = computed<EntityListItem[]>(() =>
@@ -1088,6 +1099,10 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
   onCityPhotoClick(item: EntityListItem): void {
     this.openLightboxForEntity(this.photoService.getCityPhotos, item.id);
+  }
+
+  onAttractionPhotoClick(item: EntityListItem): void {
+    this.openLightboxForEntity(this.photoService.getAttractionPhotos, item.id);
   }
 
   onViewAllStatePhotos(): void {

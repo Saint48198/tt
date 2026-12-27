@@ -4,11 +4,11 @@
       <span class="error-icon">😕</span>
       <h2>{{ error() }}</h2>
       <p>Unable to load photo locations.</p>
-      <a class="back-link" (click)="goBack()">← Back to Explore</a>
+      <button type="button" class="back-link" (click)="goBack()">← Back to Explore</button>
     </div>
   } @else {
     <div class="map-banner">
-      <a class="banner-back" (click)="goBack()">← Explore</a>
+      <button type="button" class="banner-back" (click)="goBack()">← Explore</button>
       <h2>
         <svg
           class="banner-icon"

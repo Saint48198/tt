@@ -1,4 +1,4 @@
-import { Component, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MapComponent, MapMarker, PhotoGridComponent } from '@shared/components';
 import { attractionMarkerColor } from '../attraction-marker-color';
@@ -6,6 +6,7 @@ import { ExploreDetailService } from '../../../services/explore.service';
 
 @Component({
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-entity-detail',
   imports: [MapComponent, RouterLink, PhotoGridComponent],
   templateUrl: './entity-detail.component.html',

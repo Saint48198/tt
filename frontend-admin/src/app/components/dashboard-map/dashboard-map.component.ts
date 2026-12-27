@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { MapComponent, MapMarker } from '@shared/components';
 import { CountryVisited } from '../../interfaces';
 
@@ -7,6 +7,8 @@ import { CountryVisited } from '../../interfaces';
  * Receives data from the parent DashboardComponent.
  */
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-dashboard-map',
   imports: [MapComponent],
   templateUrl: './dashboard-map.component.html',

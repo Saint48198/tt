@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnInit,
@@ -22,10 +23,20 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { StatesService } from '../../services/states.service';
-import { State } from '../../interfaces';
+import { State, StateListParams } from '../../interfaces';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
 
+const sortFields = [
+  'name',
+  'abbr',
+  'country_name',
+  'country_id',
+  'last_visited',
+] satisfies StateListParams['sortBy'][];
+
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-states-list',
   imports: [
     DatePipe,
@@ -75,7 +86,7 @@ export class StatesListComponent implements OnInit, AfterViewInit {
       .getStates({
         page,
         limit,
-        sortBy: sortBy as any,
+        sortBy: sortFields.find((field) => field === sortBy) ?? 'name',
         sortOrder,
         includeDisabled: this.includeDisabled(),
       })

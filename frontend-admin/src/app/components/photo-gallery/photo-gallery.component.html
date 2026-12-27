@@ -88,7 +88,7 @@
         </mat-form-field>
 
         <div class="tags-section">
-          <label class="tags-label">Tags</label>
+          <span class="tags-label">Tags</span>
           <div class="tags-chip-list">
             @for (tag of editTags(); track tag) {
               <mat-chip-row (removed)="removeTag(tag)">

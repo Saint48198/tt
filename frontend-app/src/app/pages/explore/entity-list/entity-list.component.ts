@@ -1,16 +1,15 @@
-import { Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 
-export interface EntityListItem {
+import { ExploreTileComponent, ExploreTileData } from '../explore-tile/explore-tile.component';
+
+export interface EntityListItem extends ExploreTileData {
   id: number;
-  name: string;
-  badge?: string;
-  subtitle?: string;
-  lastVisited?: string;
-  icon: 'pin' | 'capitol' | 'skyline' | 'unesco' | 'tree' | 'mountain' | 'building' | 'globe';
-  tags?: { id: number; name: string; slug: string }[];
 }
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ExploreTileComponent],
   selector: 'app-entity-list',
   templateUrl: './entity-list.component.html',
   styleUrl: './entity-list.component.scss',
@@ -30,21 +29,4 @@ export class EntityListComponent {
 
   /** Emitted when the photo button is clicked, with the item */
   photoClick = output<EntityListItem>();
-
-  onCardClick(item: EntityListItem): void {
-    this.cardClick.emit(item);
-  }
-
-  onPhotoClick(item: EntityListItem, event: Event): void {
-    event.stopPropagation();
-    this.photoClick.emit(item);
-  }
-
-  formatDate(dateStr?: string): string {
-    if (!dateStr) return '';
-    return new Date(dateStr).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-    });
-  }
 }

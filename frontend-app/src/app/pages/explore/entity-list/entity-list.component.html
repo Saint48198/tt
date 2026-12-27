@@ -1,133 +1,15 @@
 <div class="card-grid">
   @for (item of items(); track item.id) {
-    <div
-      class="explore-card"
+    <app-explore-tile
+      [tile]="item"
+      [showPhotoButton]="showPhotoButton()"
       role="button"
       tabindex="0"
-      (click)="onCardClick(item)"
-      (keydown.enter)="onCardClick(item)"
-    >
-      <div class="card-icon icon-{{ item.icon }}" aria-hidden="true">
-        @switch (item.icon) {
-          @case ('pin') {
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28">
-              <path
-                fill="currentColor"
-                fill-rule="evenodd"
-                d="M12 2a7.5 7.5 0 0 0-7.5 7.5C4.5 15 12 22 12 22s7.5-7 7.5-12.5A7.5 7.5 0 0 0 12 2Zm0 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"
-              />
-            </svg>
-          }
-          @case ('capitol') {
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28">
-              <path
-                fill="currentColor"
-                d="M2 9 12 3l10 6v2H2V9Zm2 3h2v7H4zm5 0h2v7H9zm4 0h2v7h-2zm5 0h2v7h-2zM2 20h20v2H2z"
-              />
-            </svg>
-          }
-          @case ('skyline') {
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28">
-              <path fill="currentColor" d="M2 20h20v2H2zm1-2V9h4v9zm6 0V3h5v15zm7 0V7h5v11z" />
-            </svg>
-          }
-          @case ('unesco') {
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28">
-              <path
-                fill="currentColor"
-                d="M12 2 2 8v2h20V8L12 2ZM3 19h18v2H3zM1 22h22v1H1zM3 11h2v7H3zm4 0h2v7H7zm4 0h2v7h-2zm4 0h2v7h-2zm4 0h2v7h-2z"
-              />
-            </svg>
-          }
-          @case ('tree') {
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28">
-              <path fill="currentColor" d="M12 2 5 10h4l-6 7h7v5h4v-5h7l-6-7h4z" />
-            </svg>
-          }
-          @case ('mountain') {
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28">
-              <path
-                fill="currentColor"
-                fill-rule="evenodd"
-                d="M2 20 9 5l5 9 3-5 5 11H2Zm7-12-2.5 5 2.5-1.5 2.5 1.5L9 8Z"
-              />
-            </svg>
-          }
-          @case ('building') {
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28">
-              <path
-                fill="currentColor"
-                fill-rule="evenodd"
-                d="M3 22V8h4V3h10v5h4v14H3Zm6-17v2h2V5H9Zm4 0v2h2V5h-2ZM5 10v2h2v-2H5Zm4 0v2h2v-2H9Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2ZM5 15v2h2v-2H5Zm4 0v2h2v-2H9Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2Zm-7 4v3h4v-3h-4Z"
-              />
-            </svg>
-          }
-          @case ('globe') {
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28">
-              <g fill="none" stroke="currentColor" stroke-width="1.8">
-                <circle cx="12" cy="12" r="9" />
-                <ellipse cx="12" cy="12" rx="4.5" ry="9" />
-                <path d="M3 12h18M5 6.8h14M5 17.2h14" />
-              </g>
-            </svg>
-          }
-        }
-      </div>
-      <div class="card-content">
-        <h3>{{ item.name }}</h3>
-        @if (item.badge) {
-          <span class="card-badge">{{ item.badge }}</span>
-        }
-        @if (item.subtitle) {
-          <p class="card-sub">{{ item.subtitle }}</p>
-        }
-        @if (item.tags && item.tags.length > 0) {
-          <div class="card-tags">
-            @for (tag of item.tags; track tag.id) {
-              <span class="tag tag-{{ tag.slug }}">{{ tag.name }}</span>
-            }
-          </div>
-        }
-        @if (item.lastVisited) {
-          <p class="card-meta">
-            <svg
-              class="meta-icon"
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 32 32"
-              width="18"
-              height="18"
-            >
-              <circle cx="16" cy="16" r="16" fill="#fff" />
-              <path
-                d="M9 6v2H6v18h20V8h-3V6h-2v2H11V6H9zM7 12h18v10H7V12zm3 2v3h3v-3h-3zm5 0v3h3v-3h-3zm5 0v3h3v-3h-3zm-10 5v3h3v-3h-3zm5 0v3h3v-3h-3z"
-                fill="#1f2937"
-              />
-            </svg>
-            {{ formatDate(item.lastVisited) }}
-          </p>
-        }
-      </div>
-      @if (showPhotoButton()) {
-        <button class="card-photos-btn" (click)="onPhotoClick(item, $event)" title="View photos">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            width="18"
-            height="18"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-            <circle cx="8.5" cy="8.5" r="1.5" />
-            <polyline points="21 15 16 10 5 21" />
-          </svg>
-        </button>
-      }
-      <span class="card-arrow">›</span>
-    </div>
+      (click)="cardClick.emit(item)"
+      (keydown.enter)="cardClick.emit(item)"
+      (keydown.space)="$event.preventDefault(); cardClick.emit(item)"
+      (photoClick)="photoClick.emit(item)"
+    />
   } @empty {
     <div class="empty-state">
       <p>{{ emptyMessage() }}</p>

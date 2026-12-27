@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnInit,
@@ -49,6 +50,8 @@ import {
 } from '../../interfaces';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-trip-edit',
   imports: [
     DatePipe,
@@ -294,7 +297,12 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
-          const newCountry: Country = { id: response.id!, name, abbreviation: '', lat, lng };
+          if (response.id == null) {
+            this.savingCountry.set(false);
+            this.snackBar.open('Missing country ID', 'Close', { duration: 3000 });
+            return;
+          }
+          const newCountry: Country = { id: response.id, name, abbreviation: '', lat, lng };
           this.countries.update((c) =>
             [...c, newCountry].sort((a, b) => a.name.localeCompare(b.name))
           );
@@ -350,9 +358,14 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          if (response.id == null) {
+            this.savingCity.set(false);
+            this.snackBar.open('Missing city ID', 'Close', { duration: 3000 });
+            return;
+          }
           const countryName = this.countries().find((c) => c.id === countryId)?.name || '';
           const newCity: City = {
-            id: response.id!,
+            id: response.id,
             name,
             lat,
             lng,
@@ -570,7 +583,8 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
     }
 
     const raw = this.planItemForm().value;
-    const type = this.addingItemType()!;
+    const type = this.addingItemType();
+    if (!type) return;
     const nextOrder =
       this.planItems().reduce(
         (max, i) => Math.max(max, (i as PlanItem & { order?: number }).order ?? 0),

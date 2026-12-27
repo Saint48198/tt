@@ -5,7 +5,6 @@ import {
   ViewChild,
   ElementRef,
   AfterViewInit,
-  OnDestroy,
   ViewEncapsulation,
   ChangeDetectionStrategy,
   signal,
@@ -43,7 +42,7 @@ interface CloudWord {
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class WordCloudComponent implements AfterViewInit, OnDestroy {
+export class WordCloudComponent implements AfterViewInit {
   /** Array of items with text and count */
   items = input.required<WordCloudItem[]>();
 
@@ -122,8 +121,6 @@ export class WordCloudComponent implements AfterViewInit, OnDestroy {
   // Internal filter state
   private activeFilters = signal<WordCloudFilters>({});
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private cloudLayout: any;
   private viewReady = false;
 
   // Internal items signal — holds the currently displayed words (filtered or unfiltered)
@@ -171,12 +168,6 @@ export class WordCloudComponent implements AfterViewInit, OnDestroy {
     this.displayItems.set(initial);
     if (initial.length > 0) {
       setTimeout(() => this.generateWordCloud(initial));
-    }
-  }
-
-  ngOnDestroy(): void {
-    if (this.cloudLayout) {
-      this.cloudLayout.stop();
     }
   }
 
@@ -314,8 +305,10 @@ export class WordCloudComponent implements AfterViewInit, OnDestroy {
     this.drawWords(g, cloudData);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private drawWords(svg: any, words: CloudWord[]): void {
+  private drawWords(
+    svg: d3.Selection<SVGGElement, unknown, null, undefined>,
+    words: CloudWord[]
+  ): void {
     const colorScheme = this.colorScheme();
     const colors = this.getColorPalette(colorScheme);
 
@@ -324,28 +317,24 @@ export class WordCloudComponent implements AfterViewInit, OnDestroy {
       .data(words)
       .enter()
       .append('text')
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .style('font-size', (d: any) => `${d.size}px`)
+      .style('font-size', (d) => `${d.size}px`)
       .style('font-weight', '500')
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .style('fill', (d: any) => colors[Math.abs(this.hashCode(d.text)) % colors.length])
+      .style('fill', (d) => colors[Math.abs(this.hashCode(d.text)) % colors.length])
       .attr('text-anchor', 'middle')
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .attr('transform', (d: any) => `translate(${d.x},${d.y})rotate(${d.rotate})`)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .text((d: any) => d.text)
+      .attr('transform', (d) => `translate(${d.x},${d.y})rotate(${d.rotate})`)
+      .text((d) => d.text)
       .style('cursor', 'pointer')
       .style('user-select', 'none')
       .style('transition', 'all 0.3s ease');
 
     text
-      .on('mouseenter', function (this: HTMLElement) {
+      .on('mouseenter', function (this: SVGTextElement) {
         d3.select(this)
           .style('font-weight', '700')
           .style('opacity', '0.8')
           .style('filter', 'brightness(1.2)');
       })
-      .on('mouseleave', function (this: HTMLElement) {
+      .on('mouseleave', function (this: SVGTextElement) {
         d3.select(this)
           .style('font-weight', '500')
           .style('opacity', '1')

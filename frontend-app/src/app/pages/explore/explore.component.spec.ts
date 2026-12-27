@@ -12,7 +12,10 @@ import { Marker } from 'leaflet';
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { appRoutes } from '../../app.routes';
+import { PhotoMapComponent } from '../photo-map/photo-map.component';
+import { ExploreTileComponent } from './explore-tile/explore-tile.component';
 import { ExploreComponent } from './explore.component';
+import { requireValue } from './require-value.testing';
 
 describe('Explore map', () => {
   beforeEach(() => {
@@ -69,13 +72,13 @@ describe('Explore map', () => {
     fixture.detectChanges();
 
     const legend = (fixture.nativeElement as HTMLElement).querySelector('.attraction-map-legend');
-    const entries = Array.from(legend!.querySelectorAll('li'), (item) => {
+    const entries = Array.from(requireValue(legend, 'legend').querySelectorAll('li'), (item) => {
       const pin = item.querySelector<HTMLElement>('.legend-pin');
       expect(pin).not.toBeNull();
       return {
         label: item.textContent?.trim(),
-        classes: Array.from(pin!.classList),
-        filter: getComputedStyle(pin!).filter || 'none',
+        classes: Array.from(requireValue(pin, 'pin').classList),
+        filter: getComputedStyle(requireValue(pin, 'pin')).filter || 'none',
       };
     });
 
@@ -124,7 +127,7 @@ describe('Explore map', () => {
       icon: 'skyline',
       path: 'M2 20h20v2H2zm1-2V9h4v9zm6 0V3h5v15zm7 0V7h5v11z',
     },
-  ])('uses a centered, two-color square icon on $level cards', ({ level, icon, path }) => {
+  ])('uses a centered, two-color square icon on $level shared tiles', ({ level, icon, path }) => {
     const fixture = TestBed.createComponent(ExploreComponent);
     const component = fixture.componentInstance;
     component.selectedCountry.set({ id: 1, name: 'Example' });
@@ -136,11 +139,19 @@ describe('Explore map', () => {
 
     const root = fixture.nativeElement as HTMLElement;
     const gridStyle = getComputedStyle(
-      root.querySelector<HTMLElement>('app-entity-list .card-grid')!
+      requireValue(
+        root.querySelector<HTMLElement>('app-entity-list .card-grid'),
+        'app-entity-list .card-grid'
+      )
     );
     expect(gridStyle.alignItems).toBe('stretch');
     expect(gridStyle.gridAutoRows).toBe('auto');
-    const cardIcon = root.querySelector<HTMLElement>(`.card-icon.icon-${icon}`)!;
+    const tile: HTMLElement = fixture.debugElement.query(
+      By.directive(ExploreTileComponent)
+    ).nativeElement;
+    expect(tile.querySelector('h3')?.textContent).toBe(component[level]()[0].name);
+    const cardIcon = requireValue(tile.querySelector<HTMLElement>('.card-icon'), '.card-icon');
+    expect(cardIcon.classList.contains(`icon-${icon}`)).toBe(true);
     const style = getComputedStyle(cardIcon);
     expect(style.width).toBe('44px');
     expect(style.height).toBe('44px');
@@ -149,25 +160,16 @@ describe('Explore map', () => {
     expect(style.justifyContent).toBe('center');
     expect(style.backgroundColor).toBe('rgb(219, 234, 254)');
     expect(style.color).toBe('rgb(30, 64, 175)');
-    const svg = cardIcon.querySelector('svg')!;
+    const svg = requireValue(cardIcon.querySelector('svg'), 'svg');
     expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
     expect(svg.getAttribute('width')).toBe('28');
     expect(svg.getAttribute('height')).toBe('28');
     expect(svg.querySelector('path')?.getAttribute('d')).toBe(path);
     expect(svg.querySelector('path')?.getAttribute('fill')).toBe('currentColor');
     expect(svg.querySelector('circle')).toBeNull();
-
-    if (level === 'countries') {
-      const photoIcon = root.querySelector<HTMLElement>('.photo-map-card .card-icon')!;
-      expect(getComputedStyle(photoIcon).backgroundColor).toBe(style.backgroundColor);
-      expect(getComputedStyle(photoIcon).color).toBe(style.color);
-      expect(getComputedStyle(photoIcon).borderRadius).toBe(style.borderRadius);
-      expect(photoIcon.querySelector('svg g')?.getAttribute('stroke')).toBe('currentColor');
-      expect(photoIcon.querySelector('svg path')?.getAttribute('d')).toBe('m4 18 5-5 3 3 4-5 5 6');
-    }
   });
 
-  it('uses matching two-color square icons on attraction cards, including a globe for multiple types', () => {
+  it('uses matching two-color square icons on shared attraction tiles, including a globe for multiple types', () => {
     const fixture = TestBed.createComponent(ExploreComponent);
     const component = fixture.componentInstance;
     component.selectedCountry.set({ id: 1, name: 'Example' });
@@ -192,11 +194,17 @@ describe('Explore map', () => {
 
     const root = fixture.nativeElement as HTMLElement;
     const gridStyle = getComputedStyle(
-      root.querySelector<HTMLElement>('app-entity-list .card-grid')!
+      requireValue(
+        root.querySelector<HTMLElement>('app-entity-list .card-grid'),
+        'app-entity-list .card-grid'
+      )
     );
     expect(gridStyle.alignItems).toBe('stretch');
     expect(gridStyle.gridAutoRows).toBe('auto');
-    const icons = Array.from(root.querySelectorAll<HTMLElement>('app-entity-list .card-icon'));
+    const tiles = fixture.debugElement.queryAll(By.directive(ExploreTileComponent));
+    const icons = tiles.map(
+      (tile) => tile.query(By.css('.card-icon')).nativeElement as HTMLElement
+    );
     const expected = [
       [
         'unesco',
@@ -225,7 +233,7 @@ describe('Explore map', () => {
       const element = icons[index];
       const style = getComputedStyle(element);
       expect(element.classList.contains(`icon-${icon}`)).toBe(true);
-      const svg = element.querySelector('svg')!;
+      const svg = requireValue(element.querySelector('svg'), 'svg');
       expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
       expect(svg.getAttribute('width')).toBe('28');
       expect(svg.getAttribute('height')).toBe('28');
@@ -321,21 +329,30 @@ describe('Explore map', () => {
     const classes = new Map<number, DOMTokenList>();
     map.getMap()?.eachLayer((layer) => {
       if (layer instanceof Marker) {
-        classes.set(layer.getLatLng().lat, layer.getElement()!.classList);
+        classes.set(
+          layer.getLatLng().lat,
+          requireValue(layer.getElement(), 'layer.getElement()').classList
+        );
       }
     });
     expect(classes.get(10)?.contains('marker-gold')).toBe(true);
     expect(classes.get(20)?.contains('marker-green')).toBe(true);
     expect(classes.get(40)?.contains('marker-light-green')).toBe(true);
     expect(classes.get(70)?.contains('marker-red')).toBe(true);
-    const landmarkTag = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+    const landmarkTag = requireValue(
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        'app-entity-list .tag-landmark'
+      ),
       'app-entity-list .tag-landmark'
-    )!;
+    );
     expect(getComputedStyle(landmarkTag).backgroundColor).toBe('rgb(254, 226, 226)');
     expect(getComputedStyle(landmarkTag).color).toBe('rgb(153, 27, 27)');
-    const stateParkTag = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+    const stateParkTag = requireValue(
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        'app-entity-list .tag-state-park'
+      ),
       'app-entity-list .tag-state-park'
-    )!;
+    );
     expect(getComputedStyle(stateParkTag).backgroundColor).toBe('rgb(236, 252, 203)');
     expect(getComputedStyle(stateParkTag).color).toBe('rgb(54, 83, 20)');
     for (const latitude of [30, 50, 60, 80]) {
@@ -352,17 +369,23 @@ describe('Explore map', () => {
     const detailMap = fixture.debugElement.query(By.directive(MapComponent))
       .componentInstance as MapComponent;
     expect(detailMap.markers[0].color).toBe('red');
-    const detailTag = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+    const detailTag = requireValue(
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        'app-entity-detail .tag-landmark'
+      ),
       'app-entity-detail .tag-landmark'
-    )!;
+    );
     expect(getComputedStyle(detailTag).backgroundColor).toBe('rgb(254, 226, 226)');
     expect(getComputedStyle(detailTag).color).toBe('rgb(153, 27, 27)');
 
     component.detailService.attraction.set(attractions[3]);
     fixture.detectChanges();
-    const stateParkDetailTag = (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+    const stateParkDetailTag = requireValue(
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        'app-entity-detail .tag-state-park'
+      ),
       'app-entity-detail .tag-state-park'
-    )!;
+    );
     expect(getComputedStyle(stateParkDetailTag).backgroundColor).toBe('rgb(236, 252, 203)');
     expect(getComputedStyle(stateParkDetailTag).color).toBe('rgb(54, 83, 20)');
   });
@@ -420,7 +443,7 @@ describe('Explore map', () => {
     const total = () =>
       root.querySelector('.entity-total')?.textContent?.trim().replace(/\s+/g, ' ');
     expect(total()).toBe('Total: 6');
-    const header = root.querySelector('.explore-header')!;
+    const header = requireValue(root.querySelector('.explore-header'), '.explore-header');
     expect(header.lastElementChild).toBe(root.querySelector('.entity-total'));
     expect(
       header.lastElementChild?.previousElementSibling?.classList.contains('view-photos-btn')
@@ -471,7 +494,10 @@ describe('Explore map', () => {
     legendButtons[0].click();
     legendButtons[1].click();
     fixture.detectChanges();
-    root.querySelector<HTMLButtonElement>('.clear-attraction-filter')!.click();
+    requireValue(
+      root.querySelector<HTMLButtonElement>('.clear-attraction-filter'),
+      '.clear-attraction-filter'
+    ).click();
     fixture.detectChanges();
     expect(names()).toHaveLength(6);
     expect(total()).toBe('Total: 6');
@@ -493,7 +519,10 @@ describe('Explore map', () => {
 
     const root = fixture.nativeElement as HTMLElement;
     const total = () => root.querySelector('.entity-total')?.textContent?.trim();
-    const legend = root.querySelector<HTMLButtonElement>('.legend-filter')!;
+    const legend = requireValue(
+      root.querySelector<HTMLButtonElement>('.legend-filter'),
+      '.legend-filter'
+    );
     expect(total()).toBe('Total: 1');
     legend.click();
     fixture.detectChanges();
@@ -501,7 +530,10 @@ describe('Explore map', () => {
     expect(total()).toBe('Total: 0');
     expect(root.querySelectorAll('app-entity-list .explore-card')).toHaveLength(0);
     expect(component.countryMapMarkers()).toHaveLength(0);
-    root.querySelector<HTMLButtonElement>('.clear-attraction-filter')!.click();
+    requireValue(
+      root.querySelector<HTMLButtonElement>('.clear-attraction-filter'),
+      '.clear-attraction-filter'
+    ).click();
     fixture.detectChanges();
     expect(total()).toBe('Total: 1');
     expect(root.querySelectorAll('app-entity-list .explore-card')).toHaveLength(1);
@@ -531,7 +563,7 @@ describe('Explore map', () => {
     });
     const pin = layers.find((marker) => marker.getLatLng().lat === attraction.lat);
     expect(pin).toBeDefined();
-    pin!.fire('click');
+    requireValue(pin, 'pin').fire('click');
 
     expect(loadDetail).toHaveBeenCalledWith(attraction);
     expect(component.level()).toBe('attraction');
@@ -569,7 +601,7 @@ describe('Explore map', () => {
     });
     const pin = layers.find((marker) => marker.getLatLng().lat === city.lat);
     expect(pin).toBeDefined();
-    pin!.fire('click');
+    requireValue(pin, 'pin').fire('click');
 
     expect(loadDetail).toHaveBeenCalledWith(city);
     expect(component.level()).toBe('city');
@@ -612,6 +644,162 @@ describe('Explore list and detail page navigation', () => {
 
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
+  it('shows the blue Photos on Map icon and opens the current user’s photo map on click', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/traveler/explore', ExploreComponent);
+    http.expectOne('/api/countries/visited/traveler').flush([]);
+    harness.detectChanges();
+
+    const tile: HTMLElement = requireValue(
+      harness.routeDebugElement,
+      'harness.routeDebugElement'
+    ).query(By.directive(ExploreTileComponent)).nativeElement;
+    expect(tile.querySelector('h3')?.textContent).toBe('Photos on Map');
+    const icon = requireValue(
+      tile.querySelector<HTMLElement>('.card-icon.icon-photo-map'),
+      '.card-icon.icon-photo-map'
+    );
+    const style = getComputedStyle(icon);
+    expect(style.backgroundColor).toBe('rgb(219, 234, 254)');
+    expect(style.color).toBe('rgb(30, 64, 175)');
+    expect(style.borderRadius).toBe('4px');
+    expect(icon.querySelector('svg g')?.getAttribute('stroke')).toBe('currentColor');
+    expect(icon.querySelector('svg circle')?.getAttribute('fill')).toBe('currentColor');
+    expect(icon.querySelector('svg path')?.getAttribute('d')).toBe('m4 18 5-5 3 3 4-5 5 6');
+
+    tile.click();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+    expect(TestBed.inject(Location).path()).toBe('/traveler/explore/photo-map');
+    expect(harness.routeDebugElement?.componentInstance).toBeInstanceOf(PhotoMapComponent);
+    http.expectOne('/api/photos/map').flush({ photos: [] });
+  });
+
+  it('opens the clicked country and loads its states', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/traveler/explore', ExploreComponent);
+    http
+      .expectOne('/api/countries/visited/traveler')
+      .flush([{ id: 2, name: 'Canada', abbreviation: 'CA' }, country]);
+    harness.detectChanges();
+
+    const tiles = requireValue(
+      harness.routeNativeElement,
+      'harness.routeNativeElement'
+    ).querySelectorAll<HTMLElement>('app-entity-list [role="button"]');
+    const selected = Array.from(tiles).find(
+      (tile) => tile.querySelector('h3')?.textContent === country.name
+    );
+    requireValue(selected, 'selected').click();
+    harness.detectChanges();
+    expect(TestBed.inject(Location).path()).toBe('/traveler/explore/EX');
+    http
+      .expectOne((req) => req.url === '/api/states' && req.params.get('country_id') === '1')
+      .flush({ states: [state] });
+    http.expectOne('/data/us-states.geojson').flush({ type: 'FeatureCollection', features: [] });
+    harness.detectChanges();
+    expect(
+      requireValue(harness.routeNativeElement, 'harness.routeNativeElement').querySelector(
+        'app-entity-list h3'
+      )?.textContent
+    ).toBe(state.name);
+  });
+
+  it.each([
+    { entity: 'countries', id: country.id, name: country.name, path: '' },
+    { entity: 'states', id: state.id, name: state.name, path: '/EX' },
+    { entity: 'cities', id: second.id, name: second.name, path: '/EX/ES' },
+    { entity: 'attractions', id: second.id, name: second.name, path: '/EX/attractions' },
+    { entity: 'cities', id: second.id, name: second.name, path: '/EX' },
+  ] as const)(
+    'opens only the selected $entity tile’s photos without leaving /traveler/explore$path',
+    async ({ entity, id, name, path }) => {
+      const http = TestBed.inject(HttpTestingController);
+      const harness = await RouterTestingHarness.create();
+      const url = `/traveler/explore${path}`;
+      const component = await harness.navigateByUrl(url, ExploreComponent);
+      http.expectOne('/api/countries/visited/traveler').flush([country]);
+      const hasStates = entity === 'states' || path === '/EX/ES';
+      if (entity !== 'countries') {
+        http
+          .expectOne((req) => req.url === '/api/states')
+          .flush({ states: hasStates ? [state] : [] });
+      }
+      if (hasStates) {
+        http
+          .expectOne('/data/us-states.geojson')
+          .flush({ type: 'FeatureCollection', features: [] });
+      }
+      if (entity === 'cities' || entity === 'attractions') {
+        const list = http.expectOne((req) => req.url === `/api/${entity}`);
+        expect(list.request.params.get('country_id')).toBe(String(country.id));
+        if (hasStates) {
+          expect(list.request.params.get('state_id')).toBe(String(state.id));
+        } else {
+          expect(list.request.params.has('state_id')).toBe(false);
+        }
+        list.flush({ [entity]: [first, second] });
+      }
+      harness.detectChanges();
+
+      const tiles = requireValue(
+        harness.routeNativeElement,
+        'harness.routeNativeElement'
+      ).querySelectorAll<HTMLElement>('app-entity-list [role="button"]');
+      const selected = Array.from(tiles).find(
+        (tile) => tile.querySelector('h3')?.textContent === name
+      );
+      const tile = requireValue(selected, 'selected tile');
+      requireValue(
+        tile.querySelector<HTMLButtonElement>('.card-photos-btn'),
+        'photo button'
+      ).click();
+      const photos = [{ url: '/' + entity + '-' + id + '.jpg', caption: name }];
+      http.expectOne((req) => req.url === `/api/photos/${entity}/${id}`).flush({ photos });
+      harness.detectChanges();
+      expect(component.lightboxOpen()).toBe(true);
+      expect(component.lightboxPhotos()).toEqual(photos);
+      expect(component.level()).toBe(entity);
+      expect(TestBed.inject(Location).path()).toBe(url);
+    }
+  );
+
+  it('opens the selected attraction’s photos from a state attractions list', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    const harness = await RouterTestingHarness.create();
+    const url = '/traveler/explore/EX/ES/attractions';
+    const component = await harness.navigateByUrl(url, ExploreComponent);
+    http.expectOne('/api/countries/visited/traveler').flush([country]);
+    http.expectOne((req) => req.url === '/api/states').flush({ states: [state] });
+    http.expectOne('/data/us-states.geojson').flush({ type: 'FeatureCollection', features: [] });
+    http
+      .expectOne((req) => req.url === '/api/attractions')
+      .flush({
+        attractions: [first, second].map((place) => ({ ...place, state_id: state.id })),
+      });
+    harness.detectChanges();
+
+    const tiles = requireValue(
+      harness.routeNativeElement,
+      'harness.routeNativeElement'
+    ).querySelectorAll<HTMLElement>('app-entity-list .explore-card');
+    expect(tiles).toHaveLength(2);
+    expect(tiles[1].querySelector('h3')?.textContent).toBe(second.name);
+    requireValue(
+      tiles[1].querySelector<HTMLButtonElement>('.card-photos-btn'),
+      '.card-photos-btn'
+    ).click();
+
+    const photos = [{ url: '/second-place.jpg', caption: second.name }];
+    http.expectOne((req) => req.url === `/api/photos/attractions/${second.id}`).flush({ photos });
+    harness.detectChanges();
+    expect(component.lightboxOpen()).toBe(true);
+    expect(component.lightboxPhotos()).toEqual(photos);
+    expect(TestBed.inject(Location).path()).toBe(url);
+  });
+
   it('shows the countries total in the header and updates it when a region is selected or cleared', async () => {
     const http = TestBed.inject(HttpTestingController);
     const harness = await RouterTestingHarness.create();
@@ -623,8 +811,8 @@ describe('Explore list and detail page navigation', () => {
     ]);
     harness.detectChanges();
 
-    const root = harness.routeNativeElement!;
-    const total = root.querySelector('.entity-total')!;
+    const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
+    const total = requireValue(root.querySelector('.entity-total'), '.entity-total');
     const count = () => total.textContent?.trim();
     const cards = () => root.querySelectorAll('app-entity-list .explore-card[role="button"]');
     expect(root.querySelector('.explore-header')?.lastElementChild).toBe(total);
@@ -664,7 +852,7 @@ describe('Explore list and detail page navigation', () => {
     http.expectOne('/data/us-states.geojson').flush({ type: 'FeatureCollection', features: [] });
     harness.detectChanges();
 
-    const root = harness.routeNativeElement!;
+    const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
     expect(component.level()).toBe('states');
     const total = root.querySelector('.entity-total');
     expect(total?.textContent?.trim().replace(/\s+/g, ' ')).toBe('Total: 2');
@@ -690,7 +878,8 @@ describe('Explore list and detail page navigation', () => {
     const stateCard = Array.from(
       root.querySelectorAll<HTMLElement>('app-entity-list .explore-card')
     ).find((card) => card.textContent?.includes(state.name));
-    stateCard!.click();
+    requireValue(stateCard, 'stateCard').click();
+    expect(TestBed.inject(Location).path()).toBe('/traveler/explore/EX/ES');
     harness.detectChanges();
     expect(root.querySelector('.entity-total')).toBeNull();
     const citiesRequest = http.expectOne((req) => req.url === '/api/cities');
@@ -700,7 +889,7 @@ describe('Explore list and detail page navigation', () => {
     expect(component.level()).toBe('cities');
     expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 1');
 
-    root.querySelector<HTMLButtonElement>('.back-btn')!.click();
+    requireValue(root.querySelector<HTMLButtonElement>('.back-btn'), '.back-btn').click();
     harness.detectChanges();
     expect(component.level()).toBe('states');
     expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 2');
@@ -731,7 +920,7 @@ describe('Explore list and detail page navigation', () => {
         });
       harness.detectChanges();
 
-      const root = harness.routeNativeElement!;
+      const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
       expect(component.level()).toBe(entity);
       expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 0');
       expect(root.querySelectorAll('app-entity-list .explore-card')).toHaveLength(0);
@@ -758,7 +947,7 @@ describe('Explore list and detail page navigation', () => {
       });
     harness.detectChanges();
 
-    const root = harness.routeNativeElement!;
+    const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
     expect(component.level()).toBe('states');
     expect(root.querySelectorAll('app-entity-list .explore-card')).toHaveLength(0);
     expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 0');
@@ -786,7 +975,7 @@ describe('Explore list and detail page navigation', () => {
       http.expectOne((req) => req.url === '/api/attractions').flush({ attractions: [] });
       harness.detectChanges();
 
-      const root = harness.routeNativeElement!;
+      const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
       const buttons = root.querySelectorAll<HTMLButtonElement>(
         '.explore-header .states-btn, .explore-header .cities-btn'
       );
@@ -826,7 +1015,7 @@ describe('Explore list and detail page navigation', () => {
     http.expectOne((request) => request.url === '/api/cities').flush({ cities: [first] });
     harness.detectChanges();
 
-    const root = harness.routeNativeElement!;
+    const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
     const stateAttractions = [
       {
         ...first,
@@ -839,7 +1028,10 @@ describe('Explore list and detail page navigation', () => {
         types: [{ id: 2, name: 'State Park', slug: 'state-park' }],
       },
     ];
-    root.querySelector<HTMLButtonElement>('.attractions-btn')!.click();
+    requireValue(
+      root.querySelector<HTMLButtonElement>('.attractions-btn'),
+      '.attractions-btn'
+    ).click();
     const listRequest = http.expectOne((request) => request.url === '/api/attractions');
     expect(listRequest.request.params.get('country_id')).toBe('1');
     expect(listRequest.request.params.get('state_id')).toBe(String(state.id));
@@ -882,19 +1074,28 @@ describe('Explore list and detail page navigation', () => {
       second.name,
     ]);
 
-    const unescoFilter = Array.from(
-      root.querySelectorAll<HTMLButtonElement>('.legend-filter')
-    ).find((button) => button.textContent?.trim() === 'UNESCO')!;
+    const unescoFilter = requireValue(
+      Array.from(root.querySelectorAll<HTMLButtonElement>('.legend-filter')).find(
+        (button) => button.textContent?.trim() === 'UNESCO'
+      ),
+      'matching element'
+    );
     unescoFilter.click();
     harness.detectChanges();
     expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 1');
     expect(root.querySelectorAll('app-entity-list .explore-card')).toHaveLength(1);
     expect(component.countryMapMarkers().map((marker) => marker.title)).toEqual([first.name]);
-    root.querySelector<HTMLButtonElement>('.clear-attraction-filter')!.click();
+    requireValue(
+      root.querySelector<HTMLButtonElement>('.clear-attraction-filter'),
+      '.clear-attraction-filter'
+    ).click();
     harness.detectChanges();
     expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 2');
 
-    root.querySelector<HTMLElement>('app-entity-list .explore-card')!.click();
+    requireValue(
+      root.querySelector<HTMLElement>('app-entity-list .explore-card'),
+      'app-entity-list .explore-card'
+    ).click();
     http.expectOne('/api/attractions/1').flush(stateAttractions[0]);
     http
       .expectOne((request) => request.url === '/api/photos/attractions/1')
@@ -910,12 +1111,15 @@ describe('Explore list and detail page navigation', () => {
     const attractionBreadcrumb = Array.from(
       root.querySelectorAll<HTMLButtonElement>('.breadcrumb-link')
     ).find((button) => button.textContent?.trim() === 'Attractions');
-    attractionBreadcrumb!.click();
+    requireValue(attractionBreadcrumb, 'attractionBreadcrumb').click();
     harness.detectChanges();
     expect(TestBed.inject(Location).path()).toBe(`${stateUrl}/attractions`);
     expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 2');
 
-    const viewCities = root.querySelector<HTMLButtonElement>('.cities-btn')!;
+    const viewCities = requireValue(
+      root.querySelector<HTMLButtonElement>('.cities-btn'),
+      '.cities-btn'
+    );
     expect(viewCities.textContent?.trim()).toBe('View Cities');
     expect(viewCities.nextElementSibling?.classList.contains('photos-map-btn')).toBe(true);
     expect(root.querySelector('.attractions-btn')).toBeNull();
@@ -966,8 +1170,11 @@ describe('Explore list and detail page navigation', () => {
     http.expectOne((request) => request.url === '/api/cities').flush({ cities: [first] });
     harness.detectChanges();
 
-    const root = harness.routeNativeElement!;
-    root.querySelector<HTMLButtonElement>('.attractions-btn')!.click();
+    const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
+    requireValue(
+      root.querySelector<HTMLButtonElement>('.attractions-btn'),
+      '.attractions-btn'
+    ).click();
     http
       .expectOne((request) => request.url === '/api/attractions')
       .flush({
@@ -977,21 +1184,27 @@ describe('Explore list and detail page navigation', () => {
     expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 1');
     expect(component.countryMapMarkers()).toHaveLength(1);
 
-    root.querySelector<HTMLButtonElement>('.back-btn')!.click();
+    requireValue(root.querySelector<HTMLButtonElement>('.back-btn'), '.back-btn').click();
     http.expectOne((request) => request.url === '/api/cities').flush({ cities: [first] });
     harness.detectChanges();
-    root.querySelector<HTMLButtonElement>('.back-btn')!.click();
+    requireValue(root.querySelector<HTMLButtonElement>('.back-btn'), '.back-btn').click();
     harness.detectChanges();
-    const emptyStateCard = Array.from(
-      root.querySelectorAll<HTMLElement>('app-entity-list .explore-card')
-    ).find((card) => card.textContent?.includes(emptyState.name))!;
+    const emptyStateCard = requireValue(
+      Array.from(root.querySelectorAll<HTMLElement>('app-entity-list .explore-card')).find((card) =>
+        card.textContent?.includes(emptyState.name)
+      ),
+      'matching element'
+    );
     emptyStateCard.click();
     const citiesRequest = http.expectOne((request) => request.url === '/api/cities');
     expect(citiesRequest.request.params.get('state_id')).toBe(String(emptyState.id));
     citiesRequest.flush({ cities: [] });
     harness.detectChanges();
 
-    root.querySelector<HTMLButtonElement>('.attractions-btn')!.click();
+    requireValue(
+      root.querySelector<HTMLButtonElement>('.attractions-btn'),
+      '.attractions-btn'
+    ).click();
     const attractionsRequest = http.expectOne((request) => request.url === '/api/attractions');
     expect(attractionsRequest.request.params.get('country_id')).toBe('1');
     expect(attractionsRequest.request.params.get('state_id')).toBe(String(emptyState.id));
@@ -1007,7 +1220,7 @@ describe('Explore list and detail page navigation', () => {
       'No visited attractions found for this state, province or territory.'
     );
 
-    root.querySelector<HTMLButtonElement>('.cities-btn')!.click();
+    requireValue(root.querySelector<HTMLButtonElement>('.cities-btn'), '.cities-btn').click();
     const emptyCitiesRequest = http.expectOne((request) => request.url === '/api/cities');
     expect(emptyCitiesRequest.request.params.get('state_id')).toBe(String(emptyState.id));
     emptyCitiesRequest.flush({ cities: [] });
@@ -1037,8 +1250,8 @@ describe('Explore list and detail page navigation', () => {
       http.expectOne((request) => request.url === '/api/attractions').flush({ attractions: [] });
       harness.detectChanges();
 
-      const root = harness.routeNativeElement!;
-      root.querySelector<HTMLButtonElement>('.cities-btn')!.click();
+      const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
+      requireValue(root.querySelector<HTMLButtonElement>('.cities-btn'), '.cities-btn').click();
       const request = http.expectOne((req) => req.url === '/api/cities');
       expect(request.request.params.get('country_id')).toBe(String(selectedState.country_id));
       expect(request.request.params.get('state_id')).toBe(String(selectedState.id));
@@ -1103,7 +1316,7 @@ describe('Explore list and detail page navigation', () => {
         });
       harness.detectChanges();
 
-      const root = harness.routeNativeElement!;
+      const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
       const viewPhotos = root.querySelectorAll<HTMLButtonElement>('.view-photos-btn');
       expect(viewPhotos).toHaveLength(1);
       viewPhotos[0].click();
@@ -1145,7 +1358,7 @@ describe('Explore list and detail page navigation', () => {
     });
     harness.detectChanges();
 
-    const root = harness.routeNativeElement!;
+    const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
     expect(component.selectedState()?.id).toBe(state.id);
     expect(component.level()).toBe('attractions');
     expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 0');
@@ -1178,10 +1391,10 @@ describe('Explore list and detail page navigation', () => {
       });
     harness.detectChanges();
 
-    const root = harness.routeNativeElement!;
+    const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
     expect(component.selectedState()?.id).toBe(state.id);
     expect(root.querySelector('app-entity-detail h2')?.textContent).toBe(first.name);
-    root.querySelector<HTMLButtonElement>('.back-btn')!.click();
+    requireValue(root.querySelector<HTMLButtonElement>('.back-btn'), '.back-btn').click();
     harness.detectChanges();
     expect(TestBed.inject(Location).path()).toBe(listUrl);
     expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 1');
@@ -1226,10 +1439,11 @@ describe('Explore list and detail page navigation', () => {
       });
       harness.detectChanges();
 
-      const root = harness.routeNativeElement!;
+      const root = requireValue(harness.routeNativeElement, 'harness.routeNativeElement');
       const listMap = () =>
-        harness.routeDebugElement!.query(By.directive(MapComponent))
-          .componentInstance as MapComponent;
+        requireValue(harness.routeDebugElement, 'harness.routeDebugElement').query(
+          By.directive(MapComponent)
+        ).componentInstance as MapComponent;
       expect(component.level()).toBe(entity);
       expect(!!root.querySelector('.cities-btn')).toBe(entity === 'attractions');
       const total = root.querySelector('.entity-total');
@@ -1250,7 +1464,7 @@ describe('Explore list and detail page navigation', () => {
         });
       const selectedPin = markers.find((marker) => marker.getLatLng().lat === second.lat);
       expect(selectedPin).toBeDefined();
-      selectedPin!.fire('click');
+      requireValue(selectedPin, 'selectedPin').fire('click');
 
       function respondToDetailRequest(place: typeof first): void {
         http.expectOne(`/api/${entity}/${place.id}`).flush(place);
@@ -1277,13 +1491,17 @@ describe('Explore list and detail page navigation', () => {
       expect(root.querySelector('.entity-total')).toBeNull();
       expect(TestBed.inject(Location).path()).toBe(`${url}/second-place`);
 
-      root.querySelector<HTMLButtonElement>('.back-btn')!.click();
+      requireValue(root.querySelector<HTMLButtonElement>('.back-btn'), '.back-btn').click();
       harness.detectChanges();
       expect(TestBed.inject(Location).path()).toBe(url);
       expect(root.querySelector('.entity-total')?.textContent?.trim()).toBe('Total: 2');
       expect(listMap().markers.map((marker) => marker.title)).toEqual([first.name, second.name]);
 
-      root.querySelector<HTMLElement>('app-entity-list .explore-card')!.click();
+      const tile = requireValue(
+        root.querySelector<HTMLElement>('app-entity-list .explore-card'),
+        'app-entity-list .explore-card'
+      );
+      tile.click();
       respondToDetailRequest(first);
       expect(root.querySelector('app-entity-detail h2')?.textContent).toBe(first.name);
       expect(TestBed.inject(Location).path()).toBe(`${url}/first-place`);

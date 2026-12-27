@@ -1,4 +1,4 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
 import {
   RouterModule,
   Router,
@@ -16,6 +16,8 @@ import { PageViewService } from './services/page-view.service';
 import { environment } from '../environments/environment';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterModule, AsyncPipe, HeaderComponent, FooterComponent],
   selector: 'app-root',
   templateUrl: './app.html',

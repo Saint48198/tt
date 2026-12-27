@@ -19,6 +19,7 @@ import { CountryVisited } from '../../interfaces';
 import { WordCloudComponent } from '@shared/components';
 
 @Component({
+  standalone: true,
   selector: 'app-dashboard',
   imports: [DecimalPipe, RouterModule, DashboardMapComponent, WordCloudComponent],
   templateUrl: './dashboard.component.html',

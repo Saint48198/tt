@@ -1,9 +1,11 @@
-import { Component, Input, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Input, inject, signal } from '@angular/core';
 import { AsyncPipe, UpperCasePipe } from '@angular/common';
 import { RouterModule, Router } from '@angular/router';
 import { AuthService } from '@shared/services';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'lib-header',
   imports: [AsyncPipe, UpperCasePipe, RouterModule],
   templateUrl: './header.component.html',

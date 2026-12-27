@@ -45,8 +45,9 @@ export class ExploreService {
       return of({ type: 'FeatureCollection', features: [] } as GeoJSON.FeatureCollection);
     }
 
-    const source$ = this.stateGeoJsonCache.has(countryAbbr)
-      ? of(this.stateGeoJsonCache.get(countryAbbr)!)
+    const cached = this.stateGeoJsonCache.get(countryAbbr);
+    const source$ = cached
+      ? of(cached)
       : this.http.get<GeoJSON.FeatureCollection>(file).pipe(
           map((data) => {
             this.stateGeoJsonCache.set(countryAbbr, data);
@@ -126,15 +127,23 @@ export class ExploreService {
 
   getWikipediaContent(wikiTerm: string): Observable<WikipediaContent | null> {
     const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTerm)}`;
-    return this.http.get<any>(url).pipe(
-      map((res) => ({
-        title: res.title || wikiTerm,
-        extract: res.extract || '',
-        thumbnail: res.thumbnail?.source || res.originalimage?.source,
-        url: res.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${wikiTerm}`,
-      })),
-      catchError(() => of(null))
-    );
+    return this.http
+      .get<{
+        title?: string;
+        extract?: string;
+        thumbnail?: { source: string };
+        originalimage?: { source: string };
+        content_urls?: { desktop?: { page: string } };
+      }>(url)
+      .pipe(
+        map((res) => ({
+          title: res.title || wikiTerm,
+          extract: res.extract || '',
+          thumbnail: res.thumbnail?.source || res.originalimage?.source,
+          url: res.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${wikiTerm}`,
+        })),
+        catchError(() => of(null))
+      );
   }
 }
 

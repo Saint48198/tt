@@ -1,4 +1,13 @@
-import { Component, DestroyRef, inject, OnInit, OnDestroy, signal, computed } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  OnInit,
+  OnDestroy,
+  signal,
+  computed,
+} from '@angular/core';
 import { Location } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
@@ -9,6 +18,8 @@ import { PhotoService, MapPhoto } from '../../services/photo.service';
 import * as L from 'leaflet';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-photo-map',
   imports: [MapComponent, LightboxComponent],
   templateUrl: './photo-map.component.html',

@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnInit,
@@ -47,6 +48,8 @@ import { ImageLoaderComponent } from '@shared/components';
 import { PhotoMasonryDirective } from './photo-masonry.directive';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-photos-list',
   imports: [
     DatePipe,
@@ -642,12 +645,14 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
       .afterClosed()
       .pipe(
         filter(
-          (result): result is BulkUploadDialogResult =>
+          (
+            result
+          ): result is Required<Pick<BulkUploadDialogResult, 'images'>> & BulkUploadDialogResult =>
             !!(result?.uploaded && result.images?.length)
         ),
-        switchMap((result: BulkUploadDialogResult) => {
+        switchMap((result) => {
           const countryId = result.country_id ?? null;
-          const saveRequests = result.images!.map((img) =>
+          const saveRequests = result.images.map((img) =>
             this.photosService
               .addPhotoToDb({
                 photo_id: img.public_id,

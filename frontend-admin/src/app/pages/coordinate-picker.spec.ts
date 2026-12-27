@@ -27,9 +27,11 @@ const pages = [
 type AddPage = CountryEditComponent | CityEditComponent | AttractionEditComponent;
 
 function clickMap(lat: number, lng: number): void {
-  const mapElement = document.querySelector('mat-dialog-container lib-map')!;
+  const mapElement = document.querySelector('mat-dialog-container lib-map');
+  if (!mapElement) throw new Error('Expected the coordinate picker map');
   const debugElement = getDebugNode(mapElement) as DebugElement;
-  const map = debugElement.injector.get(MapComponent).getMap()!;
+  const map = debugElement.injector.get(MapComponent).getMap();
+  if (!map) throw new Error('Expected an initialized Leaflet map');
   map.fire('click', { latlng: latLng(lat, lng) });
 }
 
@@ -65,7 +67,8 @@ for (const { title, component } of pages) {
       );
       const host = fixture.nativeElement as HTMLElement;
       expect(host.querySelector('h1')?.textContent?.trim()).toBe(title);
-      const link = host.querySelector<HTMLButtonElement>('app-coordinate-picker-link button')!;
+      const link = host.querySelector<HTMLButtonElement>('app-coordinate-picker-link button');
+      if (!link) throw new Error('Expected the coordinate picker button');
       expect(link.textContent).toContain('Pick on map');
       const open = async () => {
         link.click();

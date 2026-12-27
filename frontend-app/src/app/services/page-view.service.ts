@@ -3,7 +3,6 @@ import { Router, NavigationEnd } from '@angular/router';
 import { Subscription, filter } from 'rxjs';
 import { environment } from '../../environments/environment';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 declare function gtag(...args: unknown[]): void;
 
 /**

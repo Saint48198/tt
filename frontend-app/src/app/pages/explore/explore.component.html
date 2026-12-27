@@ -356,27 +356,8 @@
         (cardClick)="onCountryCardClick($event)"
         (photoClick)="onCountryPhotoClick($event)"
       >
-        <a class="explore-card photo-map-card" [routerLink]="photoMapLink()">
-          <div class="card-icon" aria-hidden="true">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="28" height="28">
-              <g
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <circle cx="9" cy="9" r="2" fill="currentColor" stroke="none" />
-                <path d="m4 18 5-5 3 3 4-5 5 6" />
-              </g>
-            </svg>
-          </div>
-          <div class="card-content">
-            <h3>Photos on Map</h3>
-            <p class="card-sub">View all photos pinned to their locations</p>
-          </div>
-          <span class="card-arrow">›</span>
+        <a class="photo-map-link" [routerLink]="photoMapLink()">
+          <app-explore-tile class="photo-map-card" [tile]="photoMapTile" />
         </a>
       </app-entity-list>
     }
@@ -478,7 +459,6 @@
     @if (level() === 'attractions') {
       <app-entity-list
         [items]="attractionItems()"
-        [showPhotoButton]="false"
         [emptyMessage]="
           attractionFilters().length
             ? 'No attractions match this type.'
@@ -487,6 +467,7 @@
               : 'No visited attractions found for this country.'
         "
         (cardClick)="onAttractionCardClick($event)"
+        (photoClick)="onAttractionPhotoClick($event)"
       />
     }
 

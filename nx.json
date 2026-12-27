@@ -77,6 +77,8 @@
       "unitTestRunner": "jest"
     },
     "@nx/angular:component": {
+      "standalone": true,
+      "changeDetection": "OnPush",
       "style": "css"
     }
   }

@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   Input,
   Output,
@@ -40,6 +41,8 @@ export interface OverlayClickEvent {
 }
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'lib-map',
   templateUrl: './map.component.html',
   styleUrl: './map.component.scss',
@@ -64,7 +67,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
   @Output() overlayClick = new EventEmitter<OverlayClickEvent>();
   @Output() mapClick = new EventEmitter<{ lat: number; lng: number }>();
 
-  private map!: L.Map;
+  private map?: L.Map;
   private markerLayers: L.Marker[] = [];
   private clusterGroup: L.MarkerClusterGroup | null = null;
   private overlayLayers: L.GeoJSON[] = [];
@@ -115,8 +118,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
 
     if (this.map) {
       this.map.remove();
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      this.map = null!;
+      this.map = undefined;
     }
   }
 
@@ -244,7 +246,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
       this.clusterGroup.addLayers(markers);
       this.map.addLayer(this.clusterGroup);
     } else {
-      markers.forEach((m) => m.addTo(this.map));
+      for (const marker of markers) marker.addTo(this.map);
     }
 
     this.markerLayers = markers;
@@ -263,6 +265,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
     this.centerOverlayLayers = [];
 
     // Add new overlays
+    const map = this.map;
     this.overlays.forEach((overlayData) => {
       const defaultStyle: L.PathOptions = {
         fillColor: overlayData.type === 'country' ? '#3388ff' : '#ff7800',
@@ -273,7 +276,7 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
       };
 
       const style = overlayData.style || defaultStyle;
-      const hasLink = !!overlayData.link;
+      const link = overlayData.link;
 
       // Render at -360, 0, and +360 so overlays appear on every world copy
       [-360, 0, 360].forEach((lngOffset) => {
@@ -291,10 +294,10 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
               layer.bindTooltip(feature.properties.name);
             }
 
-            if (hasLink) {
+            if (link) {
               // Ensure the underlying SVG/Canvas element accepts pointer events once it's added
               layer.on('add', () => {
-                const el = (layer as any)._path || (layer as any).getElement?.();
+                const el = getLayerElement(layer);
                 if (el) {
                   // Make sure pointer events are enabled (some CSS resets may disable them)
                   el.style.pointerEvents = 'auto';
@@ -302,17 +305,17 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
               });
               // Pointer cursor on hover
               layer.on('mouseover', () => {
-                const el = (layer as any)._path || (layer as any).getElement?.();
+                const el = getLayerElement(layer);
                 if (el) el.style.cursor = 'pointer';
               });
               layer.on('mouseout', () => {
-                const el = (layer as any)._path || (layer as any).getElement?.();
+                const el = getLayerElement(layer);
                 if (el) el.style.cursor = '';
               });
               // Emit click event
               layer.on('click', () => {
                 this.overlayClick.emit({
-                  link: overlayData.link!,
+                  link,
                   name: feature.properties?.name,
                   overlay: overlayData,
                 });
@@ -321,20 +324,20 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
           },
         });
 
-        geoJsonLayer.addTo(this.map);
+        geoJsonLayer.addTo(map);
 
         // Ensure each feature's element accepts pointer events and is above tiles/markers
-        (geoJsonLayer as any).eachLayer((l: L.Layer) => {
+        geoJsonLayer.eachLayer((l) => {
           // Bring vector paths to front so they receive pointer events
           try {
             // Some layer types support bringToFront
-            if ((l as any).bringToFront) (l as any).bringToFront();
-          } catch (e) {
-            /* ignore */
+            if ('bringToFront' in l && typeof l.bringToFront === 'function') l.bringToFront();
+          } catch {
+            /* Some renderers do not support reordering. */
           }
 
           // Ensure pointer events are enabled on the underlying element
-          const el = (l as any)._path || (l as any).getElement?.();
+          const el = getLayerElement(l);
           if (el) {
             // Ensure vector element receives pointer events and is above tiles/markers
             el.style.pointerEvents = 'auto';
@@ -535,4 +538,12 @@ export class MapComponent implements AfterViewInit, OnDestroy, OnChanges {
   public getMap(): L.Map | undefined {
     return this.map;
   }
+}
+
+function getLayerElement(layer: L.Layer): HTMLElement | SVGElement | undefined {
+  if ('getElement' in layer && typeof layer.getElement === 'function') {
+    const element = layer.getElement();
+    if (element instanceof HTMLElement || element instanceof SVGElement) return element;
+  }
+  return undefined;
 }

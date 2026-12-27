@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnInit,
@@ -48,6 +49,8 @@ const MONTH_YEAR_FORMATS = {
 };
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-city-edit',
   imports: [
     ReactiveFormsModule,
@@ -558,6 +561,8 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
 }
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-confirm-delete-city-alias-dialog',
   imports: [MatDialogModule, MatButtonModule],
   template: `

@@ -1,10 +1,12 @@
-import { Component, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { ImageLoaderComponent } from '../image-loader/image-loader.component';
 import { LightboxComponent } from '../lightbox/lightbox.component';
 import { LightboxPhoto } from '../lightbox/lightbox.types';
 import { PhotoGridItem } from './photo-grid.types';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'lib-photo-grid',
   imports: [ImageLoaderComponent, LightboxComponent],
   templateUrl: './photo-grid.component.html',

@@ -1,4 +1,5 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
   OnInit,
@@ -27,6 +28,8 @@ import { UsersService } from '../../services/users.service';
 import { User } from '../../interfaces';
 
 @Component({
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-user-edit',
   imports: [
     DatePipe,

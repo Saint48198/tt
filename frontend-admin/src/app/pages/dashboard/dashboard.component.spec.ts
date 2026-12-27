@@ -56,11 +56,11 @@ describe('Admin session', () => {
     login.loginForm.setValue({ username: 'fixture', password: 'example' });
     login.onSubmit();
     loginResponse(['user']);
-    expect(login.isLoading).toBe(true);
+    expect(login.isLoading()).toBe(true);
     http.expectOne('/api/logout').flush({});
     await fixture.whenStable();
     expect(auth.currentUser).toBeNull();
-    expect(login.isLoading).toBe(false);
-    expect(login.errorMessage).toMatch(/denied/i);
+    expect(login.isLoading()).toBe(false);
+    expect(login.errorMessage()).toMatch(/denied/i);
   });
 });
