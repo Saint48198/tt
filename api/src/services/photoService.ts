@@ -6,10 +6,10 @@ import {
 } from '@aws-sdk/client-s3';
 import fs from 'fs';
 import path from 'path';
-import sharp from 'sharp';
 import ExifReader from 'exifreader';
 import { createHash, randomUUID } from 'crypto';
 import { db } from '../db';
+import { convertImage } from '../utils/convertImage';
 import { hasCoordinates } from '../utils/coordinates';
 
 // --- Interfaces (unchanged public contract) ---
@@ -123,7 +123,6 @@ interface BulkRemovePhotosRequest {
   userId: string;
 }
 
-const IMAGE_METADATA_TIMEOUT_MS = 30_000;
 const IMAGE_OPTIMIZATION_TIMEOUT_MS = 90_000;
 const S3_UPLOAD_TIMEOUT_MS = 120_000;
 const EXIF_EXTRACTION_TIMEOUT_MS = 30_000;
@@ -1016,22 +1015,14 @@ class PhotoService {
     return metadata;
   }
 
-  private async optimizeImage(filePath: string, outputPath: string): Promise<string> {
-    try {
-      if (!fs.existsSync(filePath)) throw new Error('File not found for optimization.');
-      const imgMeta = await sharp(filePath).metadata();
-      const format: keyof sharp.FormatEnum = imgMeta.format === 'png' ? 'png' : 'jpeg';
-      // Apply the EXIF orientation first: it is lost with the rest of the metadata.
-      await sharp(filePath)
-        .rotate()
+  private optimizeImage(filePath: string, outputPath: string): Promise<'jpeg' | 'png'> {
+    return convertImage(filePath, async (image, format) => {
+      await image
         .resize({ width: 2000, withoutEnlargement: true })
         .toFormat(format, { quality: 80 })
         .toFile(outputPath);
-      return outputPath;
-    } catch (error) {
-      console.error('Image optimization failed:', error);
-      return filePath;
-    }
+      return format;
+    });
   }
 
   /**
@@ -1108,7 +1099,6 @@ class PhotoService {
     const { files, tags: tagsRaw, title = '', description = '', country, clientExifData } = request;
     const file = files[i];
     const optimizedPath = `/tmp/optimized-${file.newFilename}`;
-    let finalPath = file.filepath;
 
     try {
       console.log(
@@ -1192,20 +1182,14 @@ class PhotoService {
 
       // Optimize image with an upper bound so malformed images do not block the request.
       console.log(`[photoService]   stage=optimize`);
-      finalPath = await this.withTimeout('Image optimization', IMAGE_OPTIMIZATION_TIMEOUT_MS, () =>
-        this.optimizeImage(file.filepath, optimizedPath)
+      const format = await this.withTimeout(
+        'Image optimization',
+        IMAGE_OPTIMIZATION_TIMEOUT_MS,
+        () => this.optimizeImage(file.filepath, optimizedPath)
       );
-      console.log(`[photoService]   stage=optimize done finalPath=${finalPath}`);
+      console.log(`[photoService]   stage=optimize done format=${format}`);
 
-      // Determine format and content type
-      console.log(`[photoService]   stage=sharp-metadata`);
-      const imgMeta = await this.withTimeout('Image metadata read', IMAGE_METADATA_TIMEOUT_MS, () =>
-        sharp(finalPath)
-          .metadata()
-          .catch(() => ({ format: 'jpeg' as const }))
-      );
-      console.log(`[photoService]   stage=sharp-metadata done format=${imgMeta.format}`);
-      const format = imgMeta.format === 'png' ? 'png' : 'jpeg';
+      // Determine content type
       const contentType = format === 'png' ? 'image/png' : 'image/jpeg';
       const ext = format === 'png' ? 'png' : 'jpg';
 
@@ -1214,7 +1198,7 @@ class PhotoService {
 
       // Upload to S3
       console.log(`[photoService]   stage=s3-upload key=${s3Key}`);
-      await this.uploadToS3(finalPath, s3Key, contentType);
+      await this.uploadToS3(optimizedPath, s3Key, contentType);
       console.log(`[photoService]   stage=s3-upload done`);
 
       // Generate public URL for immediate use
@@ -1242,12 +1226,10 @@ class PhotoService {
       } catch {
         console.warn('[photoService] Failed to delete temp file:', file.filepath);
       }
-      if (finalPath !== file.filepath) {
-        try {
-          fs.unlinkSync(finalPath);
-        } catch {
-          console.warn('[photoService] Failed to delete optimized file:', finalPath);
-        }
+      try {
+        fs.rmSync(optimizedPath, { force: true });
+      } catch {
+        console.warn('[photoService] Failed to delete optimized file:', optimizedPath);
       }
     }
   }

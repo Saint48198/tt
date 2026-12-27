@@ -7,10 +7,10 @@ import {
 // api/src/routes/users.ts
 import { Router, Request, Response } from 'express';
 import formidable from 'formidable';
-import sharp from 'sharp';
 import fs from 'fs';
 import path from 'path';
 import { DuplicateUserError, userService } from '../services/userService';
+import { convertImage, UnreadableImageError } from '../utils/convertImage';
 import { handleApiError } from '../utils/errorHandler';
 
 const AVATARS_DIR = path.join(__dirname, '..', '..', 'uploads', 'avatars');
@@ -288,17 +288,17 @@ router.post('/api/users/:id/avatar', requireSelfOrAdmin, async (req: Request, re
     const filename = `avatar-${id}-${Date.now()}.webp`;
     const outputPath = path.join(AVATARS_DIR, filename);
 
-    await sharp(uploadedFile.filepath)
-      .rotate() // apply the EXIF orientation before the metadata is dropped
-      .resize(256, 256, { fit: 'cover' })
-      .webp({ quality: 85 })
-      .toFile(outputPath);
-
-    // Clean up temp file
     try {
-      fs.unlinkSync(uploadedFile.filepath);
-    } catch {
-      /* ignore */
+      await convertImage(uploadedFile.filepath, (image) =>
+        image.resize(256, 256, { fit: 'cover' }).webp({ quality: 85 }).toFile(outputPath)
+      );
+    } finally {
+      // Clean up temp file
+      try {
+        fs.unlinkSync(uploadedFile.filepath);
+      } catch {
+        /* ignore */
+      }
     }
 
     // Delete old avatar file if it exists
@@ -324,6 +324,9 @@ router.post('/api/users/:id/avatar', requireSelfOrAdmin, async (req: Request, re
     console.error('Avatar upload error:', uploadErr);
     if ((uploadErr as { code?: number }).code === 1009) {
       return res.status(400).json({ error: 'File too large. Maximum size is 5MB.' });
+    }
+    if (uploadErr instanceof UnreadableImageError) {
+      return res.status(400).json({ error: uploadErr.message });
     }
     const message =
       uploadErr instanceof Error ? uploadErr.message : 'Failed to process avatar image';

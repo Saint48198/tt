@@ -21,6 +21,6 @@ COPY tools/*.html ./tools/
 RUN mkdir -p /app/api/uploads/avatars && chown -R node:node /app/api/uploads
 USER node
 ENV NODE_ENV=production PORT=3001
-RUN node -e "require('sharp'); require('bcrypt'); require('pg')" && which exiftool
+RUN node -e "require('sharp'); require('heic-decode'); require('bcrypt'); require('pg')" && which exiftool
 EXPOSE 3001
 CMD ["node", "main.js"]

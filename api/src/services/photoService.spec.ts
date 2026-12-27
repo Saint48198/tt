@@ -226,6 +226,32 @@ describe('uploading and saving', () => {
     expect([meta.width, meta.height]).toEqual([20, 40]);
   });
 
+  it('stores a HEIC photo as a JPEG with its date and location', async () => {
+    const heic = await file('IMG_1.HEIC', 'red');
+    fs.copyFileSync(path.join(__dirname, '../utils/__fixtures__/rotated-gps.heic'), heic.filepath);
+    const { images } = await photoService.uploadPhotos({ files: [heic] });
+    const { Body, ContentType, Key } = send.mock.calls[0][0].input;
+    expect((await sharp(Body).metadata()).format).toBe('jpeg');
+    expect(ContentType).toBe('image/jpeg');
+    expect(Key).toMatch(/^uploads\/uncategorized\/[0-9a-f-]{36}\.jpg$/);
+    expect(images[0].created_date).toBe('2024-07-04T18:30:15.000Z');
+    expect(images[0].exif?.latitude).toBeCloseTo(-33.8568, 4);
+    expect(images[0].exif?.longitude).toBeCloseTo(151.2153, 4);
+  });
+
+  it('never stores a file that is not an image, and still uploads the others', async () => {
+    const files = [await file('notes.jpg', 'red'), await file('b.jpg', 'blue')];
+    fs.writeFileSync(files[0].filepath, 'not an image');
+    const result = await photoService.uploadPhotos({ files });
+    expect(result.success).toBe(false);
+    expect(result.failed).toEqual([
+      { index: 0, filename: 'notes.jpg', error: expect.stringContaining('could not be read') },
+    ]);
+    expect(result.images.map(({ index }) => index)).toEqual([1]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(files.some((f) => fs.existsSync(`/tmp/optimized-${f.newFilename}`))).toBe(false);
+  });
+
   it('tells a duplicate from any other error when saving', async () => {
     const save = () => photoService.addPhotoToDb({ photo_id: 'key', url: 'url', user_id: 1 });
     (db.run as jest.Mock).mockRejectedValueOnce(

@@ -184,8 +184,9 @@ export class BulkUploadDialogComponent implements OnInit, OnDestroy {
     this.dragOver.set(false);
 
     if (event.dataTransfer?.files) {
-      const imageFiles = Array.from(event.dataTransfer.files).filter((f) =>
-        f.type.startsWith('image/')
+      // Some browsers don't know the type of HEIC files
+      const imageFiles = Array.from(event.dataTransfer.files).filter(
+        (f) => f.type.startsWith('image/') || /\.hei[cf]$/i.test(f.name)
       );
       await this.addFiles(imageFiles);
     }

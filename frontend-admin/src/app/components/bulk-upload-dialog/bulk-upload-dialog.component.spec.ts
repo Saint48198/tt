@@ -80,6 +80,17 @@ describe('Bulk upload dialog', () => {
     expect(dialog.processingStage()).toBe('idle');
   });
 
+  it('accepts a dropped HEIC photo without a type, but no other files', async () => {
+    const { dialog } = open([]);
+    const files = [new File(['a'], 'IMG_1.HEIC'), new File(['b'], 'notes.txt')];
+    await dialog.onDrop({
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+      dataTransfer: { files },
+    } as unknown as DragEvent);
+    expect(dialog.files().map((f) => f.name)).toEqual(['IMG_1.HEIC']);
+  });
+
   it('lists different photos that share a filename, and matches results by position', async () => {
     const { dialog, add, done } = open([photo('IMG_1.jpg', 'first')]);
     const other = photo('IMG_1.jpg', 'another');

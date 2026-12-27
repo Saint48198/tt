@@ -121,6 +121,23 @@ it('allows self-service edits and blocks credential, role and avatar overrides',
   expect(db.run).toHaveBeenCalledTimes(1);
 });
 
+it('explains when a profile picture is not an image', async () => {
+  const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+  const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const body = new FormData();
+  body.append('file', new Blob(['not an image'], { type: 'image/jpeg' }), 'me.jpg');
+  const response = await fetch(`${origin}/api/users/1/avatar`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${memberToken}` },
+    body,
+  });
+  log.mockRestore();
+  error.mockRestore();
+  expect(response.status).toBe(400);
+  expect((await response.json()).error).toContain('could not be read');
+  expect(db.run).not.toHaveBeenCalled();
+});
+
 it('returns only profile fields for self, admin detail and admin list', async () => {
   for (const [path, token] of [
     ['users/1', memberToken],
