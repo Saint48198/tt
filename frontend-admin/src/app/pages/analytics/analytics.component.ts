@@ -27,6 +27,8 @@ import { WordCloudService, WordCloudItem } from '../../services/word-cloud.servi
 import { escapeHtml, WordCloudComponent, WordCloudFilters } from '@shared/components';
 import { forkJoin, catchError, of } from 'rxjs';
 import * as d3 from 'd3';
+// Register selection.interrupt() and .transition() even when production tree-shakes D3.
+import 'd3-transition';
 
 @Component({
   selector: 'app-analytics',
