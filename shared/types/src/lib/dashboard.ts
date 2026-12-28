@@ -5,4 +5,9 @@ export interface DashboardStats {
   totalCities: number;
   totalAttractions: number;
   totalPhotos: number;
+  /** Places the signed-in user has visited */
+  visitedCountries: number;
+  visitedStates: number;
+  visitedCities: number;
+  visitedAttractions: number;
 }

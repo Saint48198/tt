@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { joinVisits, VisitedType } from './visitService';
 
 interface DashboardStats {
   totalUsers: number;
@@ -7,6 +8,10 @@ interface DashboardStats {
   totalCities: number;
   totalAttractions: number;
   totalPhotos: number;
+  visitedCountries: number;
+  visitedStates: number;
+  visitedCities: number;
+  visitedAttractions: number;
 }
 
 interface EntityBreakdown {
@@ -64,7 +69,8 @@ class StatsService {
     return StatsService.instance;
   }
 
-  public async getDashboardStats(): Promise<DashboardStats> {
+  /** Counts for the dashboard. The visited counts are those of the given user. */
+  public async getDashboardStats(userId: number): Promise<DashboardStats> {
     const safeCount = async (table: string): Promise<number> => {
       try {
         const row = await db.get<{ count: string }>(
@@ -77,17 +83,45 @@ class StatsService {
       }
     };
 
-    const [totalUsers, totalCountries, totalStates, totalCities, totalAttractions, totalPhotos] =
-      await Promise.all([
-        safeCount('users'),
-        safeCount('countries'),
-        safeCount('states'),
-        safeCount('cities'),
-        safeCount('attractions'),
-        safeCount('photos'),
-      ]);
+    const countPlaces = async (
+      table: string,
+      type: VisitedType
+    ): Promise<{ total: number; visited: number }> => {
+      try {
+        const row = await db.get<{ total: string; visited: string }>(
+          `SELECT COUNT(*) AS total, COUNT(v.last_visited) AS visited
+           FROM ${table} p ${joinVisits(type, 'p.id', 1)}
+           WHERE p.disabled_date IS NULL`,
+          [userId]
+        );
+        return { total: Number(row?.total ?? 0), visited: Number(row?.visited ?? 0) };
+      } catch (err) {
+        console.error(`Failed to count ${table}:`, err);
+        return { total: 0, visited: 0 };
+      }
+    };
 
-    return { totalUsers, totalCountries, totalStates, totalCities, totalAttractions, totalPhotos };
+    const [totalUsers, totalPhotos, countries, states, cities, attractions] = await Promise.all([
+      safeCount('users'),
+      safeCount('photos'),
+      countPlaces('countries', 'country'),
+      countPlaces('states', 'state'),
+      countPlaces('cities', 'city'),
+      countPlaces('attractions', 'attraction'),
+    ]);
+
+    return {
+      totalUsers,
+      totalPhotos,
+      totalCountries: countries.total,
+      totalStates: states.total,
+      totalCities: cities.total,
+      totalAttractions: attractions.total,
+      visitedCountries: countries.visited,
+      visitedStates: states.visited,
+      visitedCities: cities.visited,
+      visitedAttractions: attractions.visited,
+    };
   }
 
   public async getAnalytics(): Promise<AnalyticsData> {

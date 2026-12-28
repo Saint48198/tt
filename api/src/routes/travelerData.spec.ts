@@ -8,6 +8,7 @@ import attractions from './attractions';
 import cities from './cities';
 import countries from './countries';
 import states from './states';
+import stats from './stats';
 import trips from './trips';
 import visits from './visits';
 
@@ -28,7 +29,7 @@ beforeAll(async () => {
   token = generateToken(member);
   adminToken = generateToken(admin);
   const app = express();
-  app.use(express.json(), attractions, cities, countries, states, trips, visits);
+  app.use(express.json(), attractions, cities, countries, states, stats, trips, visits);
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
 });
@@ -139,6 +140,21 @@ describe.each(['country', 'state', 'city', 'attraction'])(
     });
   }
 );
+
+describe('dashboard stats', () => {
+  it('count the visits of the signed-in admin next to the shared totals', async () => {
+    const signIn = (db.get as jest.Mock).getMockImplementation();
+    (db.get as jest.Mock).mockImplementation((sql: string, params: unknown[]) =>
+      sql.includes('user_visits') ? { total: '1197', visited: '74' } : signIn?.(sql, params)
+    );
+    const response = await request('GET', 'stats', adminToken);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ visitedAttractions: 74, totalAttractions: 1197 });
+    const counts = calls(db.get, 'user_visits');
+    expect(counts).toHaveLength(4);
+    for (const [, params] of counts) expect(params).toEqual([admin.id]);
+  });
+});
 
 describe('trips', () => {
   it('need a signed-in user to change', async () => {

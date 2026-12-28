@@ -197,7 +197,8 @@
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  // Three columns, or fewer when a card would get too narrow for its numbers
+  grid-template-columns: repeat(auto-fit, minmax(max(220px, (100% - 3rem) / 3), 1fr));
   gap: 1.5rem;
   margin-bottom: 2rem;
 }

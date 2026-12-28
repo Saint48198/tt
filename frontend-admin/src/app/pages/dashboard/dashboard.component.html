@@ -223,8 +223,11 @@
               />
             </svg>
             <div class="stat-info">
-              <span class="stat-value">{{ stats().totalCountries | number }}</span>
-              <span class="stat-label">Countries</span>
+              <span class="stat-value"
+                >{{ stats().visitedCountries | number }} /
+                {{ stats().totalCountries | number }}</span
+              >
+              <span class="stat-label">Countries visited</span>
             </div>
           </div>
 
@@ -243,8 +246,10 @@
               />
             </svg>
             <div class="stat-info">
-              <span class="stat-value">{{ stats().totalStates | number }}</span>
-              <span class="stat-label">States</span>
+              <span class="stat-value"
+                >{{ stats().visitedStates | number }} / {{ stats().totalStates | number }}</span
+              >
+              <span class="stat-label">States visited</span>
             </div>
           </div>
 
@@ -263,8 +268,10 @@
               />
             </svg>
             <div class="stat-info">
-              <span class="stat-value">{{ stats().totalCities | number }}</span>
-              <span class="stat-label">Cities</span>
+              <span class="stat-value"
+                >{{ stats().visitedCities | number }} / {{ stats().totalCities | number }}</span
+              >
+              <span class="stat-label">Cities visited</span>
             </div>
           </div>
 
@@ -283,8 +290,11 @@
               />
             </svg>
             <div class="stat-info">
-              <span class="stat-value">{{ stats().totalAttractions | number }}</span>
-              <span class="stat-label">Attractions</span>
+              <span class="stat-value"
+                >{{ stats().visitedAttractions | number }} /
+                {{ stats().totalAttractions | number }}</span
+              >
+              <span class="stat-label">Attractions visited</span>
             </div>
           </div>
 

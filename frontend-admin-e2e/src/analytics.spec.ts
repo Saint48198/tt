@@ -38,6 +38,10 @@ test('renders all seven analytics charts and redraws the country chart when filt
           totalCities: 3,
           totalAttractions: 4,
           totalPhotos: 8,
+          visitedCountries: 1,
+          visitedStates: 1,
+          visitedCities: 2,
+          visitedAttractions: 3,
         },
       });
     }

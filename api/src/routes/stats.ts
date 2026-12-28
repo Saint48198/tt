@@ -7,7 +7,7 @@ const router = Router();
 // GET /api/stats
 router.get('/api/stats', requireAdmin, async (_req: Request, res: Response) => {
   try {
-    const stats = await statsService.getDashboardStats();
+    const stats = await statsService.getDashboardStats(res.locals.actor.id);
     return res.status(200).json(stats);
   } catch (error) {
     console.error('Failed to fetch stats:', error);

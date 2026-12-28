@@ -45,6 +45,10 @@ export class DashboardComponent implements OnInit {
     totalCities: 0,
     totalAttractions: 0,
     totalPhotos: 0,
+    visitedCountries: 0,
+    visitedStates: 0,
+    visitedCities: 0,
+    visitedAttractions: 0,
   });
 
   countriesVisited = signal<CountryVisited[]>([]);
