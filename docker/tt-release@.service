@@ -1,0 +1,9 @@
+[Unit]
+Description=Restore and verify Trip Tracker release backup
+[Service]
+EnvironmentFile=/etc/trip-tracker-backup/release.env
+ExecStart=/usr/local/sbin/trip-tracker-pre-deploy ${BACKUP_BUCKET}
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=890

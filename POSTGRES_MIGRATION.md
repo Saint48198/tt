@@ -59,7 +59,12 @@ Add to your `.env`:
 DATABASE_URL=postgresql://localhost:5432/trip_tracker
 ```
 
-### 4. Initialize Schema
+### 4. Initialize schema
+
+For Compose and Lightsail use the [dbmate release instructions](docker/README.md#database-migrations-and-releases).
+For the original local command below, install dbmate v2.28.0 on your PATH and
+set DATABASE_URL explicitly for your local PostgreSQL instance. The initializer
+runs pending migrations from `db/migrations` against an existing database.
 
 ```bash
 npx ts-node api/data/init.ts

@@ -12,11 +12,22 @@ services:
     depends_on:
       - api
 
+  # Ship SQL and the runner with the exact API release, including offline deployments.
+  migrate:
+    image: &api-image trip-tracker-api:${RELEASE:-local}
+    restart: "no"
+    command: ["dbmate", "--wait", "--no-dump-schema", "migrate", "--strict"]
+    environment:
+      DATABASE_URL: postgresql://trip_tracker:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@db:5432/trip_tracker?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build:
       context: .
       dockerfile: docker/api.Dockerfile
-    image: trip-tracker-api:${RELEASE:-local}
+    image: *api-image
     restart: unless-stopped
     init: true
     env_file:
@@ -27,8 +38,8 @@ services:
     volumes:
       - uploads:/app/api/uploads
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   db:
     image: postgres:16-bookworm

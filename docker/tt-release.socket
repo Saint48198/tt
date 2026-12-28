@@ -1,0 +1,9 @@
+[Unit]
+Description=Trip Tracker deployment backup requests
+[Socket]
+ListenStream=/run/trip-tracker-backup/request
+Accept=yes
+SocketMode=0660
+SocketUser=1000
+[Install]
+WantedBy=sockets.target

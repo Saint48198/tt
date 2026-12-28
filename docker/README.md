@@ -33,34 +33,142 @@ Run this once against the empty local database, replacing the dump path.
 docker compose --env-file docker/compose.env exec -T db pg_restore --exit-on-error --single-transaction --no-owner --no-privileges -U postgres --role=trip_tracker -d trip_tracker < /path/to/test.dump
 ```
 
-api/data/init.ts creates the tables in an empty database, but no
-application data. The images do not include or run it. No database files,
-local avatars or credentials are copied into the images.
+For a new database without a restore, the first deployment creates the schema
+and default attraction types. Import reference data and provision accounts separately.
+Restore a full dump **before** running migrations on a new volume.
+
+## Database migrations and releases
+
+For a [worked dbmate example](../db/README.md), see how to add a column, test it locally and verify a release.
+
+The API image contains the pinned dbmate binary and `db/migrations/*.sql`.
+Compose runs `migrate` as a one-shot job on the PostgreSQL network using only the
+application database URL. It waits for PostgreSQL and runs `migrate --strict`.
+The API depends on that job exiting successfully. The web service depends on the API.
+A normal Compose up runs the job again; applied versions are skipped. Restarting
+an existing container or using `up --no-deps` bypasses this check.
+
+For a local build use `docker compose --env-file docker/compose.env build`.
+For Lightsail, build the API and web images for linux/amd64 off-server and load
+them before proceeding. Ship the matching Compose configuration with the first
+dbmate release. Keep the server's loopback port, existing volume names, private
+env files and other production settings. When using separately pinned image
+tags, both **migrate and api must reference the same API image** (see the
+`api-image` anchor in compose.yaml). Check with `config --images`. Use unique,
+immutable release tags. Frontend-only releases can keep the current API tag.
+
+On Lightsail keep [compose.production.yaml](compose.production.yaml) installed
+as `compose.override.yaml` beside the base file. The production base file
+uses `extends` to require this file even with `-f compose.yaml`. Compose
+rejects a missing file before it starts containers. Preserve this reference
+when updating image tags. The repository base file is for local development.
+When staging a replacement base file, run the following in the staging
+directory with the production override and environment files present before
+installing the validated file on Lightsail:
+
+```sh
+sudo python3 docker/require-production-backup.py
+# The installer validates the staged configuration internally.
+```
+
+Use the default migration command for releases. An explicit command such as
+`run --rm migrate dbmate migrate` replaces the gate.
+
+The host uses [pre-deploy.py](pre-deploy.py) installed root-owned at
+`/usr/local/sbin/trip-tracker-pre-deploy` with mode 0750. Install
+[tt-release.socket](tt-release.socket) and [tt-release@.service](tt-release@.service)
+in `/etc/systemd/system/`. Set `BACKUP_BUCKET` in
+`/etc/trip-tracker-backup/release.env` to the private monthly bucket name.
+The service uses the existing monthly writer's s3.json and system Python boto3.
+Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now tt-release.socket`.
+Each migration job requires a successful [restore check](../db/README.md#pre-deployment-backup-storage).
+
+The deployment command holds the release lock and runs the suite once before
+calling Compose. A failed check or five-minute timeout exits before any live
+container changes. API and combined releases grant one migration approval
+while the lock is held. The backup service consumes it before exporting the
+database. The wrapper clears unused approval on exit. Install the runner
+alongside the backup script whenever updating the release service:
+
+```sh
+sudo install -m 0750 docker/test-production-backup.sh /usr/local/sbin/trip-tracker-test-backup
+sudo install -m 0750 docker/pre-deploy.py /usr/local/sbin/trip-tracker-pre-deploy
+```
+
+For local development run `sh docker/test-production-backup.sh local` from the repository root
+with a locally built `trip-tracker-api:local` image and Compose 2.24.4+
+with support for `!override`. The disposable project tests missing overrides,
+failed and malformed backup replies, and delayed verification using a fake
+backup socket and a recording dbmate substitute. It requires no AWS credentials.
+
+Use the Lightsail release command for every production update. It runs the
+suite once before Compose can replace containers. Web-only releases skip
+database backups and migrations. The production base file requires a process-local
+release flag set by the wrapper only after tests pass. Never persist this flag
+in the shell or environment files. The Lightsail Compose plugin forwards
+read-only commands such as `sudo docker compose ps` and
+`sudo docker compose logs --tail 30 web` without running tests. Run these
+from `~/trip-tracker`. The plugin delegates to Ubuntu's packaged Compose at
+`/usr/libexec/docker/cli-plugins/docker-compose`. Install it with
+`sudo install -D -m 0755 docker/compose-readonly.sh /usr/local/lib/docker/cli-plugins/docker-compose`.
+Run `sudo sh docker/test-compose-access.sh` in the Lightsail project directory
+to check read access and blocked deployment dry runs.
+Run `sh docker/test-deploy-production.sh`
+to test failure handling for all three release modes locally.
+
+Install the release command from the repository root:
+
+```sh
+sudo install -m 0750 docker/test-compose-access.sh /usr/local/sbin/trip-tracker-test-compose-access
+sudo install -m 0750 docker/deploy-production.sh /usr/local/sbin/trip-tracker-deploy
+```
+
+From the Compose directory choose one release mode:
+
+```sh
+sudo trip-tracker-deploy all  # or: sudo trip-tracker-deploy web / sudo trip-tracker-deploy api
+sudo docker logs --tail 30 trip-tracker-migrate-1
+sudo docker ps -a --filter label=com.docker.compose.project=trip-tracker
+```
+
+Serialize releases. Keep changes compatible with the previous API while it is
+serving requests. If a migration requires downtime, pause writes and stop the API
+first. Each migration is transactional by default. If the job fails, stop the
+release, inspect the migration logs and correct the failing SQL before retrying.
+Earlier successful migrations remain applied. Rolling back an image does not
+roll back data. Keep a verified backup for changes that cannot be reversed.
+
+### First adoption and restores
+
+The baseline recognizes the current schema, including user-owned visits and trips.
+It checks existing tables and columns before dbmate records the baseline version in
+`public.schema_migrations`. It does not replay the historical SQL, assign owners or
+modify existing application rows. Partial or older schemas must be reconciled on
+a copy before deployment. Keep pre-dbmate SQL and environment-specific imports
+in `api/data/migrations` outside the release directory. Never manually mark
+a failed migration applied.
+
+### Adding a change
+
+With dbmate 2.28.0 installed locally, run `dbmate new descriptive_name` at the
+repository root. Keep the generated timestamped SQL under `db/migrations/`.
+Use the `-- migrate:up` and `-- migrate:down` sections, and raise an exception
+in the down section for irreversible changes. Never edit a deployed migration.
+Rebuild the API image even for SQL-only changes. Run `docker/test-migrations.sh`
+with a local build (or pass its release tag) to exercise disposable PostgreSQL
+databases and the Compose startup gate.
 
 ## Restore and deployment checklist
 
-1. Before cutover, pause writes and take a fresh database dump and a separate
-   copy of the uploads directory. Keep the source intact. Verify the restore
-   against the source snapshot, including row counts, indexes and sequences.
-2. With the API stopped, run the following from the repository root against
-   the restored database. The profile migration adds three nullable text
-   columns. It skips existing columns. The second command checks that the
-   application role can read all three, even on an empty users table.
+1. Pause writes and take a fresh database dump and separate upload backup.
+   Restore into a clean volume with only the database running. Compare row
+   counts, indexes and sequences with the source.
+2. With the API stopped, check the restored schema and migrate it before the
+   release. For databases predating the baseline, apply the required historical
+   changes on the restored copy first. See [legacy SQL](../api/data/migrations/).
 
 ```sh
-docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/add-profile-icon.sql
-docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 -U trip_tracker -d trip_tracker -c 'SELECT profile_icon, instagram, portfolio_url FROM public.users LIMIT 0'
-```
-
-Then apply the last-visited trigger fix and the photo content hash. Both are
-safe to repeat. The API needs the content_hash column to save photos. The third
-gives visited dates and trips an owner: the only active admin gets the existing
-ones. It copies dates once, so keep the API stopped until the new release runs.
-
-```sh
-docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/fix-last-visited-triggers.sql
-docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/add-photo-content-hash.sql
-docker compose --env-file docker/compose.env exec -T db psql -X -v ON_ERROR_STOP=1 --single-transaction -U trip_tracker -d trip_tracker < api/data/migrations/add-user-visits.sql
+docker compose --env-file docker/compose.env run --rm -T migrate
 ```
 
 3. Keep the API stopped. Verify the **source photos'** bucket and region
@@ -111,14 +219,7 @@ SQL
 } | photo_sql
 ```
 
-5. Start the stack only after the migration checks succeed. For a server release,
-   load the tested linux/amd64 images with matching RELEASE tags first.
-
-```sh
-docker compose --env-file docker/compose.env up -d --no-build --wait
-docker compose --env-file docker/compose.env ps
-```
-
+5. Start the stack with the release procedure above.
 6. Before opening traffic, verify database access with the API credentials.
    Check that /api/users, /api/countries, /api/states, /api/cities and
    /api/attractions return HTTP 200 and expected data. Verify login and avatar

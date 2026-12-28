@@ -1,3 +1,4 @@
+FROM ghcr.io/amacneil/dbmate:2.28.0@sha256:f14378f8ac7de65bc6d35e81769a288b18d18386a139088384d39f0db40de9d9 AS dbmate
 FROM node:24-bookworm-slim AS build
 WORKDIR /workspace
 ENV CI=true NX_DAEMON=false NX_ISOLATE_PLUGINS=false HUSKY=0
@@ -18,6 +19,9 @@ WORKDIR /app
 COPY --from=build /workspace/node_modules ./node_modules
 COPY --from=build /workspace/dist/api/ ./
 COPY tools/*.html ./tools/
+COPY --from=dbmate /usr/local/bin/dbmate /usr/local/bin/dbmate
+COPY db/migrations/*.sql ./db/migrations/
+RUN dbmate --version
 RUN mkdir -p /app/api/uploads/avatars && chown -R node:node /app/api/uploads
 USER node
 ENV NODE_ENV=production PORT=3001

@@ -15,6 +15,9 @@
 !api/tsconfig*.json
 !api/src/
 !api/src/**
+!db/
+!db/migrations/
+!db/migrations/*.sql
 !tools/
 !tools/*.html
 !docker/

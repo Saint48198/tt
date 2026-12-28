@@ -1,0 +1,20 @@
+services:
+  migrate:
+    volumes:
+      - /run/trip-tracker-backup:/backup-gate:ro
+    command:
+      - node
+      - -e
+      - |
+        const socket = require('node:net').connect('/backup-gate/request');
+        let reply = '';
+        socket.setTimeout(900000, () => socket.destroy(new Error('Backup timeout')));
+        socket.on('data', chunk => reply += chunk);
+        socket.on('end', () => {
+          if (reply.trim() !== 'OK') throw new Error('Backup verification failed');
+          console.log('Verified pre-deployment database backup');
+          const result = require('node:child_process').spawnSync(
+            'dbmate', ['--wait', '--no-dump-schema', 'migrate', '--strict'], { stdio: 'inherit' }
+          );
+          process.exitCode = result.status ?? 1;
+        });

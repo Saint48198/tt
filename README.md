@@ -4,6 +4,7 @@ A full-stack trip tracking application built with Angular and Node.js using an N
 
 ## 📚 Documentation
 
+- **[Database migrations](./db/README.md)** - Create, test, deploy and verify dbmate migrations
 - **[BUILD_SYSTEM_GUIDE.md](./BUILD_SYSTEM_GUIDE.md)** - How to create components without breaking the build
 - **[COMPONENT_CREATION_GUIDE.md](./COMPONENT_CREATION_GUIDE.md)** - Detailed component creation best practices
 - **[MAP_COMPONENT_SUMMARY.md](./MAP_COMPONENT_SUMMARY.md)** - Example of a properly structured component
