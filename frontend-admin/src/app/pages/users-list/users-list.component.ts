@@ -58,6 +58,7 @@ export class UsersListComponent implements OnInit, AfterViewInit {
 
   total = signal(0);
   loading = signal(false);
+  loadFailed = signal(false);
   includeDisabled = signal(false);
 
   @ViewChild(MatPaginator) paginator!: MatPaginator;
@@ -78,6 +79,7 @@ export class UsersListComponent implements OnInit, AfterViewInit {
     sortOrder: 'asc' | 'desc' = 'asc'
   ): void {
     this.loading.set(true);
+    this.loadFailed.set(false);
 
     this.usersService
       .getUsers({
@@ -99,6 +101,9 @@ export class UsersListComponent implements OnInit, AfterViewInit {
             duration: 5000,
             panelClass: 'error-snackbar',
           });
+          this.dataSource.data = [];
+          this.total.set(0);
+          this.loadFailed.set(true);
           this.loading.set(false);
         },
       });
