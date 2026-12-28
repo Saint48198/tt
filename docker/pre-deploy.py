@@ -125,6 +125,16 @@ def backup(bucket, root):
         {"Key": "restore", "Value": "passed"}, {"Key": "scope", "Value": "database-only"}
     ]})
     print("Verified", key, version, file=sys.stderr)
+    # Reserve stdout for the migration socket's final OK.
+    subprocess.run(
+        ["/usr/local/sbin/trip-tracker-pre-deploy-retention", "--bucket", bucket, "--apply"],
+        check=True, stdout=sys.stderr,
+    )
+
+
+def approve_migration(bucket, root):
+    backup(bucket, root)
+    print("OK", flush=True)
 
 
 if __name__ == "__main__":
@@ -138,6 +148,5 @@ if __name__ == "__main__":
                 Path("/run/trip-tracker-release.approved").unlink()
             else:
                 raise RuntimeError("Use trip-tracker-deploy for production migrations")
-        backup(sys.argv[1], Path(tmp))
-        print("OK", flush=True)
+        approve_migration(sys.argv[1], Path(tmp))
 

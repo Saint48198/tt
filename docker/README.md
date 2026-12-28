@@ -91,6 +91,7 @@ database. The wrapper clears unused approval on exit. Install the runner
 alongside the backup script whenever updating the release service:
 
 ```sh
+sudo install -m 0750 docker/test-rotation-failure.py /usr/local/sbin/trip-tracker-test-rotation
 sudo install -m 0750 docker/test-production-backup.sh /usr/local/sbin/trip-tracker-test-backup
 sudo install -m 0750 docker/pre-deploy.py /usr/local/sbin/trip-tracker-pre-deploy
 ```
@@ -99,7 +100,11 @@ For local development run `sh docker/test-production-backup.sh local` from the r
 with a locally built `trip-tracker-api:local` image and Compose 2.24.4+
 with support for `!override`. The disposable project tests missing overrides,
 failed and malformed backup replies, and delayed verification using a fake
-backup socket and a recording dbmate substitute. It requires no AWS credentials.
+backup socket and a recording dbmate substitute. The rotation failure case
+forces the retention command to exit 43 after a simulated restore and feeds
+the backup service's reply to the migration job. It checks that dbmate and
+the replacement API never start. This case runs once inside the backup suite
+for every release mode. It requires no AWS credentials.
 
 Use the Lightsail release command for every production update. It runs the
 suite once before Compose can replace containers. Web-only releases skip

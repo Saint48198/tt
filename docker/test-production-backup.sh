@@ -29,10 +29,14 @@ touch "$work/docker/api.env" "$work/docker/compose.env"
 if [ "$RELEASE" = --production ]; then
   # Test the installed files as-is, without copying production env files.
   cp compose.yaml compose.override.yaml "$work/"
+  rotation_test=/usr/local/sbin/trip-tracker-test-rotation
+  backup_script=/usr/local/sbin/trip-tracker-pre-deploy
 else
   cp compose.yaml "$work/"
   cp docker/compose.production.yaml "$work/compose.override.yaml"
   installer="$PWD/docker/require-production-backup.py"
+  rotation_test="$PWD/docker/test-rotation-failure.py"
+  backup_script="$PWD/docker/pre-deploy.py"
   (cd "$work" && python3 "$installer")
 fi
 for mode in automatic explicit; do
@@ -74,6 +78,9 @@ done
 mv "$work/saved" "$work/compose.override.yaml"
 echo 'PASS missing override blocks both Compose invocation styles'
 
+# Feed the service's actual stdout to the migration socket after a forced failure.
+python3 "$rotation_test" "$backup_script" > "$work/rotation-reply"
+chmod 644 "$work/rotation-reply"
 cat > "$work/fixtures.yaml" <<'YAML'
 services:
   db:
@@ -83,6 +90,7 @@ services:
       SCENARIO: ${SCENARIO}
     volumes: !override
       - gate:/backup-gate
+      - ./rotation-reply:/rotation-reply:ro
     command:
       - node
       - -e
@@ -90,6 +98,7 @@ services:
         const fs = require('fs');
         require('net').createServer(socket => {
           console.log('requested');
+          if (process.env.SCENARIO === 'rotation-failed') return socket.end(fs.readFileSync('/rotation-reply'));
           if (process.env.SCENARIO === 'failed') return socket.end();
           if (process.env.SCENARIO === 'invalid') return socket.end('NOT OK');
           socket.write('OK');
@@ -123,13 +132,13 @@ SPY
 chmod 755 "$work" "$work/dbmate"
 TEST_IMAGE=$(dc -f "$work/compose.yaml" config --format json | python3 -c 'import json,sys;print(json.load(sys.stdin)["services"]["migrate"]["image"])')
 export TEST_IMAGE
-for SCENARIO in failed invalid verified; do
+for SCENARIO in failed invalid rotation-failed verified; do
   export SCENARIO
   result=0
   stack up -d --no-build --pull never --wait --wait-timeout 45 api || result=$?
   stack logs --no-log-prefix migrate > "$work/log"
   cat "$work/log"
-  stack logs --no-log-prefix db | grep -q '^requested'
+  test "$(stack logs --no-log-prefix db | grep -c '^requested')" = 1
   if [ "$SCENARIO" = verified ]; then
     test "$result" = 0
     test "$(grep -c '^dbmate ' "$work/log")" = 1
