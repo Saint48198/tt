@@ -9,12 +9,12 @@ import {
   AfterViewInit,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable, filter, switchMap, tap } from 'rxjs';
+import { Observable, Subscription, filter, switchMap, tap } from 'rxjs';
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { RouterModule, ActivatedRoute, Router } from '@angular/router';
+import { RouterModule, ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatTableModule, MatTableDataSource } from '@angular/material/table';
-import { MatPaginatorModule, MatPaginator, PageEvent } from '@angular/material/paginator';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSortModule, MatSort, Sort } from '@angular/material/sort';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -34,6 +34,7 @@ import { CountriesService } from '../../services/countries.service';
 import { Attraction, AttractionListParams, AttractionListResponse, Country } from '@shared/types';
 import { VisitsService } from '../../services/visits.service';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
+import { ListPage } from '../../utils/list-page';
 
 @Component({
   standalone: true,
@@ -69,7 +70,6 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
   private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
   private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly visitsService = inject(VisitsService);
   /** Users share these entries, so others can only change their own visited dates. */
@@ -90,6 +90,8 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
   ];
   dataSource = new MatTableDataSource<Attraction>([]);
 
+  readonly listPage = new ListPage();
+  private request?: Subscription;
   total = signal(0);
   loading = signal(false);
   searchQuery = signal('');
@@ -99,12 +101,15 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
   countries = signal<Country[]>([]);
   selectedCountryId = signal<number | null>(null);
 
-  @ViewChild(MatPaginator) paginator!: MatPaginator;
   @ViewChild(MatSort) sort!: MatSort;
 
   ngOnInit(): void {
+    this.listPage.changedInUrl$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.reload());
     this.restoreSort();
     this.restoreFromUrl(); // URL params override localStorage
+    this.listPage.updateUrl();
     this.loading.set(true);
 
     // Load countries first, resolve ?country= from URL, then load attractions
@@ -129,7 +134,6 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
   }
 
   ngAfterViewInit(): void {
-    this.dataSource.sort = this.sort;
     const savedSortBy = this.currentSortBy();
     const savedSortOrder = this.currentSortOrder();
     if (this.sort && (savedSortBy !== 'name' || savedSortOrder !== 'asc')) {
@@ -164,16 +168,13 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
    * Returns an observable that fetches attractions with current filter/sort/page state.
    * Handles loading flag and error display. Callers just subscribe.
    */
-  private fetchAttractions(
-    page = 1,
-    limit = this.paginator?.pageSize || 25
-  ): Observable<AttractionListResponse> {
+  private fetchAttractions(): Observable<AttractionListResponse> {
     this.loading.set(true);
 
     return this.attractionsService
       .getAttractions({
-        page,
-        limit,
+        page: this.listPage.number(),
+        limit: this.listPage.size(),
         sortBy: this.currentSortBy() as AttractionListParams['sortBy'],
         sortOrder: this.currentSortOrder(),
         search: this.searchQuery() || undefined,
@@ -183,6 +184,10 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
       .pipe(
         tap({
           next: (response) => {
+            if (this.listPage.moveIntoRange(response.total)) {
+              this.reload();
+              return;
+            }
             this.dataSource.data = response.attractions;
             this.total.set(response.total);
             this.loading.set(false);
@@ -198,9 +203,16 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
       );
   }
 
-  /** Subscribe to a fetchAttractions call (used by user-driven actions) */
-  private reload(page = 1): void {
-    this.fetchAttractions(page).pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+  /** Updates the URL and fetches the current page (used by user-driven actions) */
+  private reload(): void {
+    this.updateUrlParams();
+    this.request?.unsubscribe();
+    this.request = this.fetchAttractions().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+  }
+
+  private reloadFromFirstPage(): void {
+    this.listPage.number.set(1);
+    this.reload();
   }
 
   private restoreFromUrl(): void {
@@ -233,25 +245,17 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
       : null;
     const encodedCountry = country ? country.name.toLowerCase().replace(/\s+/g, '-') : null;
 
-    this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: {
-        search: this.searchQuery() || null,
-        country: encodedCountry,
-        sortBy: this.currentSortBy() !== 'name' ? this.currentSortBy() : null,
-        sortOrder: this.currentSortOrder() !== 'asc' ? this.currentSortOrder() : null,
-      },
-      replaceUrl: true,
+    this.listPage.updateUrl({
+      search: this.searchQuery() || null,
+      country: encodedCountry,
+      sortBy: this.currentSortBy() !== 'name' ? this.currentSortBy() : null,
+      sortOrder: this.currentSortOrder() !== 'asc' ? this.currentSortOrder() : null,
     });
   }
 
   onCountryChange(countryId: number | null): void {
     this.selectedCountryId.set(countryId);
-    this.updateUrlParams();
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
-    this.reload();
+    this.reloadFromFirstPage();
   }
 
   onSearch(value: string): void {
@@ -260,62 +264,49 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
       clearTimeout(this.searchTimeout);
     }
     this.searchTimeout = setTimeout(() => {
-      this.updateUrlParams();
-      if (this.paginator) {
-        this.paginator.firstPage();
-      }
-      this.reload();
+      this.reloadFromFirstPage();
     }, 300);
   }
 
   clearSearch(): void {
     this.searchQuery.set('');
-    this.updateUrlParams();
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
-    this.reload();
+    this.reloadFromFirstPage();
   }
 
   onPageChange(event: PageEvent): void {
-    this.reload(event.pageIndex + 1);
+    this.listPage.number.set(event.pageIndex + 1);
+    this.listPage.size.set(event.pageSize);
+    this.reload();
   }
 
   onSortChange(event: Sort): void {
     const sortBy = event.active || 'name';
     const sortOrder = (event.direction || 'asc') as 'asc' | 'desc';
     this.saveSort(sortBy, sortOrder);
-    this.updateUrlParams();
-    this.reload((this.paginator?.pageIndex || 0) + 1);
+    this.reloadFromFirstPage();
   }
 
   onSortFieldChange(field: string): void {
     this.saveSort(field, this.currentSortOrder());
-    this.updateUrlParams();
-    if (this.paginator) this.paginator.firstPage();
-    this.reload();
+    this.reloadFromFirstPage();
   }
 
   toggleSortOrder(): void {
     const newOrder = this.currentSortOrder() === 'asc' ? 'desc' : 'asc';
     this.saveSort(this.currentSortBy(), newOrder);
-    this.updateUrlParams();
-    this.reload((this.paginator?.pageIndex || 0) + 1);
+    this.reloadFromFirstPage();
   }
 
   onToggleDisabled(checked: boolean): void {
     this.includeDisabled.set(checked);
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
-    this.reload();
+    this.reloadFromFirstPage();
   }
 
   editVisit(attraction: Attraction): void {
     this.visitsService
       .editDate('attraction', attraction)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.reload((this.paginator?.pageIndex || 0) + 1));
+      .subscribe(() => this.reload());
   }
 
   deleteAttraction(attraction: Attraction): void {
@@ -344,7 +335,7 @@ export class AttractionsListComponent implements OnInit, AfterViewInit {
           this.snackBar.open('Attraction deleted successfully', 'Close', {
             duration: 3000,
           });
-          this.reload((this.paginator?.pageIndex || 0) + 1);
+          this.reload();
         },
         error: (err) => {
           this.snackBar.open(err?.error?.message || 'Failed to delete attraction', 'Close', {

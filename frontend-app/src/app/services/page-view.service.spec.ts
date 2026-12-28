@@ -49,15 +49,24 @@ describe('PageViewService', () => {
       'https://www.googletagmanager.com/gtag/js?id=G-TEST123456'
     );
     router.events.next(new NavigationStart(1, '/'));
-    expect(dataLayer).toHaveLength(2);
-    expect(Array.from(dataLayer[1])).toEqual([
+    expect(dataLayer).toHaveLength(3);
+    // Must come first: Google ignores the config call, so only this stops its own page view.
+    expect(Array.from(dataLayer[0])).toEqual([
+      'set',
+      expect.objectContaining({
+        send_page_view: false,
+        page_location: 'https://traveltracker.online/',
+        page_title: 'Travel Tracker',
+      }),
+    ]);
+    expect(Array.from(dataLayer[2])).toEqual([
       'config',
       'G-TEST123456',
       expect.objectContaining({ send_page_view: false, page_title: 'Travel Tracker' }),
     ]);
     router.events.next(new NavigationEnd(1, '/', '/traveler/explore?private=abc#photos'));
     router.events.next(new NavigationEnd(2, '/traveler/trips/123', '/traveler/trips/123'));
-    expect(dataLayer.slice(2).map((command) => Array.from(command))).toEqual([
+    expect(dataLayer.slice(3).map((command) => Array.from(command))).toEqual([
       [
         'event',
         'page_view',
@@ -81,7 +90,7 @@ describe('PageViewService', () => {
     router.currentNavigation.mockReturnValue({ id: 2 });
     listener('/about');
     router.events.next(new NavigationEnd(2, '/about', '/about'));
-    expect(dataLayer.slice(2).map((command) => Array.from(command)[2])).toEqual([
+    expect(dataLayer.slice(3).map((command) => Array.from(command)[2])).toEqual([
       { page_location: 'https://traveltracker.online/explore', page_title: 'Explore' },
       {
         page_location: 'https://traveltracker.online/explore/attractions',
@@ -89,6 +98,19 @@ describe('PageViewService', () => {
       },
       { page_location: 'https://traveltracker.online/about', page_title: 'About' },
     ]);
+  });
+
+  it('does not count a page number added to or changed in the URL', () => {
+    const { service, router, location, dataLayer } = setup();
+    router.navigated = true;
+    router.url = '/traveler/explore/FR/paris';
+    service.init();
+    const listener = location.onUrlChange.mock.calls[0][0];
+    listener('/traveler/explore/FR/paris?page=1');
+    listener('/traveler/explore/FR/paris?page=2');
+    expect(dataLayer.slice(3)).toHaveLength(1);
+    listener('/traveler/explore/FR/lyon');
+    expect(dataLayer.slice(3)).toHaveLength(2);
   });
 
   it('counts a back or forward navigation once', () => {
@@ -100,7 +122,7 @@ describe('PageViewService', () => {
     location.onUrlChange.mock.calls[0][0]('/about');
     router.events.next(new NavigationEnd(2, '/about', '/about'));
     router.events.next(new NavigationEnd(3, '/traveler/trips', '/traveler/trips'));
-    expect(dataLayer.slice(2).map((command) => Array.from(command)[2].page_title)).toEqual([
+    expect(dataLayer.slice(3).map((command) => Array.from(command)[2].page_title)).toEqual([
       'My Trips',
       'About',
       'My Trips',

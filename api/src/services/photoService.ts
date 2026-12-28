@@ -723,7 +723,7 @@ class PhotoService {
     const total = countRow?.count ?? 0;
 
     const rows = await db.all<any>(
-      `SELECT id, url, user_id, ${column} AS entity_id, caption, created_at, photo_id, latitude, longitude, created_date, updated_date, disabled_date FROM photos WHERE ${column} = $1 AND disabled_date IS NULL ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
+      `SELECT id, url, user_id, ${column} AS entity_id, caption, created_at, photo_id, latitude, longitude, created_date, updated_date, disabled_date FROM photos WHERE ${column} = $1 AND disabled_date IS NULL ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
       [Number(entityId), limit, offset]
     );
     const photos = [];

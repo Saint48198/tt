@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { joinVisits, visitService } from './visitService';
+import { joinVisits, sortDirection, visitService } from './visitService';
 
 /**
  * Thrown when an attempt is made to create/rename a city into an
@@ -146,7 +146,7 @@ class CityService {
       LEFT JOIN states ON cities.state_id = states.id
       ${joinVisits('city', 'cities.id', paramIdx++)}
       ${whereClause}
-      ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()}`;
+      ORDER BY ${sortByStr} ${sortDirection(sortByStr, sortOrderStr)}, cities.name, cities.id`;
 
     params.push(userId);
     if (!all) {

@@ -3,6 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, of, EMPTY } from 'rxjs';
 import { map, catchError, switchMap, tap, finalize } from 'rxjs/operators';
 import * as GeoJSON from 'geojson';
+import { lastPage } from '@shared/services';
 import { Country, State, City, Attraction, WikipediaContent, EntityPhoto } from '@shared/types';
 import { PhotoService } from './photo.service';
 
@@ -200,7 +201,7 @@ export class ExploreDetailService {
   private photoEntityType: 'cities' | 'attractions' | null = null;
   private photoEntityId: number | null = null;
 
-  loadCityDetail$(city: ExploreCity, username: string): Observable<void> {
+  loadCityDetail$(city: ExploreCity, username: string, photosPage = 1): Observable<void> {
     this.reset();
     this.entityType.set('city');
     return this.exploreService.getCityById(username, city.id).pipe(
@@ -208,13 +209,17 @@ export class ExploreDetailService {
       tap((fullCity) => {
         this.city.set(fullCity);
         this.loadWikiContent(fullCity.wiki_term || fullCity.name);
-        this.loadPhotos('cities', fullCity.id);
+        this.loadPhotos('cities', fullCity.id, photosPage);
       }),
       switchMap(() => EMPTY)
     );
   }
 
-  loadAttractionDetail$(attraction: ExploreAttraction, username: string): Observable<void> {
+  loadAttractionDetail$(
+    attraction: ExploreAttraction,
+    username: string,
+    photosPage = 1
+  ): Observable<void> {
     this.reset();
     this.entityType.set('attraction');
     return this.exploreService.getAttractionById(username, attraction.id).pipe(
@@ -224,7 +229,7 @@ export class ExploreDetailService {
         if (full.wiki_term) {
           this.loadWikiContent(full.wiki_term);
         }
-        this.loadPhotos('attractions', full.id);
+        this.loadPhotos('attractions', full.id, photosPage);
       }),
       switchMap(() => EMPTY)
     );
@@ -245,24 +250,30 @@ export class ExploreDetailService {
       .subscribe();
   }
 
-  private loadPhotos(type: 'cities' | 'attractions', id: number): void {
+  private loadPhotos(type: 'cities' | 'attractions', id: number, page: number): void {
     this.photoEntityType = type;
     this.photoEntityId = id;
-    this.photosPage.set(1);
-    this.fetchPhotosPage(1);
+    this.photosPage.set(page);
+    this.fetchPhotosPage(page);
   }
 
   fetchPhotosPage(page: number): void {
     if (!this.photoEntityType || !this.photoEntityId) return;
     this.photosLoading.set(true);
 
-    const fetch$ =
+    const id = this.photoEntityId;
+    const getPage$ = (number: number) =>
       this.photoEntityType === 'cities'
-        ? this.photoService.getCityPhotos(this.photoEntityId, page, this.photosPerPage)
-        : this.photoService.getAttractionPhotos(this.photoEntityId, page, this.photosPerPage);
+        ? this.photoService.getCityPhotos(id, number, this.photosPerPage)
+        : this.photoService.getAttractionPhotos(id, number, this.photosPerPage);
 
-    fetch$
+    getPage$(page)
       .pipe(
+        // A page past the end, such as from an old link, shows the last page instead.
+        switchMap((res) => {
+          const last = lastPage(res.total, this.photosPerPage);
+          return page > last ? getPage$(last) : of(res);
+        }),
         tap((res) => {
           this.photos.set(res.photos);
           this.photosTotal.set(res.total);

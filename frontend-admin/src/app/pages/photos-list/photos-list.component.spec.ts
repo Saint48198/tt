@@ -5,7 +5,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { AdminPhoto, AllPhotosResponse } from '@shared/types';
-import { of, Subject, throwError } from 'rxjs';
+import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttractionsService } from '../../services/attractions.service';
 import { CitiesService } from '../../services/cities.service';
@@ -78,6 +78,7 @@ describe('Photos list sorting and editing', () => {
         {
           provide: ActivatedRoute,
           useValue: {
+            queryParamMap: EMPTY,
             snapshot: {
               queryParamMap: convertToParamMap({ sortBy: 'updated_date', sortOrder: 'asc' }),
             },
@@ -245,5 +246,28 @@ describe('Photos list sorting and editing', () => {
       expect.objectContaining({ page: 2, limit: 25, sortBy: 'updated_date', sortOrder: 'asc' })
     );
     expect(fixture.componentInstance.listPageIndex()).toBe(1);
+  });
+
+  it('puts page=1 in the URL when it is missing', () => {
+    getAllPhotos.mockReturnValue(of(response([photo(1)])));
+    TestBed.createComponent(PhotosListComponent).detectChanges();
+    expect(TestBed.inject(Router).navigate).toHaveBeenLastCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: expect.objectContaining({ page: 1 }),
+        replaceUrl: true,
+      })
+    );
+  });
+
+  it('shows the last page of the list view when the page is past the end', () => {
+    TestBed.inject(ActivatedRoute).snapshot = {
+      queryParamMap: convertToParamMap({ view: 'list', page: '99', limit: '25' }),
+    } as ActivatedRoute['snapshot'];
+    getAllPhotos.mockReturnValue(of(response([photo(1)])));
+    const fixture = TestBed.createComponent(PhotosListComponent);
+    fixture.detectChanges();
+    expect(getAllPhotos.mock.calls.map(([params]) => params?.page)).toEqual([99, 5]);
+    expect(fixture.componentInstance.listPageIndex()).toBe(4);
   });
 });

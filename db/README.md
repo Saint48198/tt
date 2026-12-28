@@ -32,8 +32,13 @@ column to the app until you create and ship the migration.
    ```
 
    A nullable column lets the previous API keep writing trips. The down
-   migration deletes any saved notes. Use it only on disposable data. For an
-   irreversible change, make the down section raise an exception, as the baseline does.
+   migration deletes any saved notes. Use it only on disposable data.
+
+   Every new migration needs a working up and a working down: the up makes the
+   change and the down undoes it. When the down removes rows, remove only the rows
+   the up added and keep any that people have since used. Say in a comment what the
+   down cannot restore. The baseline is the only migration whose down raises an
+   exception, because undoing it would drop the whole database.
 
 3. Build the API image and test it with Docker running. This script uses its
    own disposable PostgreSQL project and removes its test volumes on exit.
@@ -47,6 +52,8 @@ column to the app until you create and ship the migration.
    and the default `local` image tag. For another tag, pass it to the test
    script, for example `docker/test-migrations.sh my-release`. The script checks
    fresh setup, repeat runs, legacy adoption, incomplete schemas and failure rollback.
+   It does not run your down section. Test up, down and up again on a disposable
+   database with the rollback commands in step 4.
 
 4. To apply and inspect the change on your local development database, first
    confirm that your Compose project and environment point to the intended database.

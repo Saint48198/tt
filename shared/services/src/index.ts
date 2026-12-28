@@ -6,3 +6,4 @@ export * from './lib/auth/auth.interceptor';
 export * from './lib/auth/session-expiry.interceptor';
 export * from './lib/guards/unsaved-changes.guard';
 export * from './lib/title/page-title.strategy';
+export * from './lib/paging/paging';

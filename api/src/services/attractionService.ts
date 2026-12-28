@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { joinVisits, visitService } from './visitService';
+import { joinVisits, sortDirection, visitService } from './visitService';
 
 interface AttractionType {
   id: number;
@@ -337,7 +337,7 @@ class AttractionService {
       JOIN countries ON attractions.country_id = countries.id
       ${joinVisits('attraction', 'attractions.id', paramIdx++)}
       ${whereClause}
-      ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()}`;
+      ORDER BY ${sortByStr} ${sortDirection(sortByStr, sortOrderStr)}, attractions.name, attractions.id`;
 
     params.push(userId);
 

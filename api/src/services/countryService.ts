@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { joinVisits, visitService } from './visitService';
+import { joinVisits, sortDirection, visitService } from './visitService';
 
 interface CountryAlias {
   id: number;
@@ -111,7 +111,7 @@ class CountryService {
 
     if (all) {
       const countries = await db.all<Country>(
-        `${this.selectWithRegions} ${disabledFilter} ORDER BY ${sortColumn} ${sortOrderStr.toUpperCase()}`,
+        `${this.selectWithRegions} ${disabledFilter} ORDER BY ${sortColumn} ${sortDirection(sortByStr, sortOrderStr)}, c.name, c.id`,
         [userId]
       );
       await this.attachAliases(countries);
@@ -123,7 +123,7 @@ class CountryService {
       `SELECT COUNT(*) AS count FROM countries c ${disabledFilter}`
     );
     const countries = await db.all<Country>(
-      `${this.selectWithRegions} ${disabledFilter} ORDER BY ${sortColumn} ${sortOrderStr.toUpperCase()} LIMIT $2 OFFSET $3`,
+      `${this.selectWithRegions} ${disabledFilter} ORDER BY ${sortColumn} ${sortDirection(sortByStr, sortOrderStr)}, c.name, c.id LIMIT $2 OFFSET $3`,
       [userId, limit, offset]
     );
     await this.attachAliases(countries);
@@ -280,7 +280,7 @@ class CountryService {
              JOIN attractions a ON p.attraction_id = a.id
              WHERE p.user_id = $1 AND p.disabled_date IS NULL AND a.country_id IS NOT NULL
          ))
-       ORDER BY v.last_visited DESC`,
+       ORDER BY v.last_visited DESC NULLS LAST, c.name`,
       [userId]
     );
   }

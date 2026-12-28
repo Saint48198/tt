@@ -33,8 +33,7 @@ export class PageViewService {
       // eslint-disable-next-line prefer-rest-params
       queue.push(arguments);
     });
-    gtag('js', new Date());
-    gtag('config', id, {
+    const settings = {
       send_page_view: false,
       page_location: win.location.origin + '/',
       // Automatic events would otherwise send the tab title, which can name a trip or place.
@@ -42,15 +41,22 @@ export class PageViewService {
       page_referrer: '',
       allow_google_signals: false,
       allow_ad_personalization_signals: false,
-    });
+    };
+    // Google's tag configures itself as it loads and ignores our config as a duplicate.
+    // Without this earlier set, it sends its own page view with the real address and title.
+    gtag('set', settings);
+    gtag('js', new Date());
+    gtag('config', id, settings);
     const script = this.document.createElement('script');
     script.async = true;
     script.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
     this.document.head.appendChild(script);
 
     // Back/forward reaches both listeners below, so skip a URL that was just sent.
+    // Paging through photos stays on the same page, so its number does not count as a new URL.
     let lastUrl: string | undefined;
-    const track = (url: string) => {
+    const track = (fullUrl: string) => {
+      const url = withoutPageNumber(fullUrl);
       if (url === lastUrl) return;
       lastUrl = url;
       const { path, title } = analyticsPage(url);
@@ -71,6 +77,14 @@ export class PageViewService {
     });
     this.destroyRef.onDestroy(unsubscribe);
   }
+}
+
+function withoutPageNumber(url: string): string {
+  const [path, query] = url.split('?');
+  const params = new URLSearchParams(query);
+  if (!params.has('page')) return url;
+  params.delete('page');
+  return params.size ? `${path}?${params}` : path;
 }
 
 // Only send known page categories. Usernames, trip IDs and search parameters stay local.

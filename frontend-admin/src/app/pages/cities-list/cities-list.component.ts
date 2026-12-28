@@ -10,12 +10,12 @@ import {
   AfterViewInit,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { filter, switchMap } from 'rxjs';
+import { Subscription, filter, switchMap } from 'rxjs';
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatTableModule, MatTableDataSource } from '@angular/material/table';
-import { MatPaginatorModule, MatPaginator, PageEvent } from '@angular/material/paginator';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSortModule, MatSort, Sort } from '@angular/material/sort';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -38,6 +38,7 @@ import { StatesService } from '../../services/states.service';
 import { City, Country, State } from '../../interfaces';
 import { VisitsService } from '../../services/visits.service';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
+import { ListPage } from '../../utils/list-page';
 
 @Component({
   standalone: true,
@@ -74,7 +75,6 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
   private readonly visitsService = inject(VisitsService);
   /** Users share these entries, so others can only change their own visited dates. */
   readonly isAdmin = inject(AuthService).hasRole('admin');
@@ -91,6 +91,8 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
   ];
   dataSource = new MatTableDataSource<City>([]);
 
+  readonly listPage = new ListPage();
+  private request?: Subscription;
   total = signal(0);
   loading = signal(false);
   searchQuery = signal('');
@@ -114,24 +116,22 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
     );
   });
 
-  // Pagination / sort state (read from URL on init)
-  private currentPage = 1;
-  private currentLimit = 25;
+  // Sort state (read from URL on init)
   private currentSortBy = 'name';
   private currentSortOrder: 'asc' | 'desc' = 'asc';
 
-  @ViewChild(MatPaginator) paginator!: MatPaginator;
   @ViewChild(MatSort) sort!: MatSort;
 
   ngOnInit(): void {
+    this.listPage.changedInUrl$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadCities());
     // Read initial filter state from URL query params
     const params = this.route.snapshot.queryParamMap;
     this.searchQuery.set(params.get('search') || '');
     this.selectedCountryId.set(params.has('country') ? Number(params.get('country')) : null);
     this.selectedStateId.set(params.has('state') ? Number(params.get('state')) : null);
     this.includeDisabled.set(params.get('disabled') === 'true');
-    this.currentPage = params.has('page') ? Number(params.get('page')) : 1;
-    this.currentLimit = params.has('limit') ? Number(params.get('limit')) : 25;
     this.currentSortBy = params.get('sortBy') || 'name';
     this.currentSortOrder = (params.get('sortOrder') as 'asc' | 'desc') || 'asc';
 
@@ -139,57 +139,39 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
   }
 
   ngAfterViewInit(): void {
-    this.dataSource.sort = this.sort;
-
-    // Restore paginator / sort from URL after view initializes
-    if (this.paginator) {
-      this.paginator.pageIndex = this.currentPage - 1;
-      this.paginator.pageSize = this.currentLimit;
-    }
+    // Restore sort from URL after view initializes
     if (this.sort && this.currentSortBy !== 'name') {
       this.sort.active = this.currentSortBy;
       this.sort.direction = this.currentSortOrder;
     }
 
-    this.loadCities(this.currentPage, this.currentLimit, this.currentSortBy, this.currentSortOrder);
+    this.loadCities();
   }
 
   /** Sync current filter/pagination state to the URL without navigating away */
   private updateQueryParams(): void {
-    const queryParams: Record<string, string | null> = {
+    this.listPage.updateUrl({
       search: this.searchQuery() || null,
       country: this.selectedCountryId() != null ? String(this.selectedCountryId()) : null,
       state: this.selectedStateId() != null ? String(this.selectedStateId()) : null,
       disabled: this.includeDisabled() ? 'true' : null,
-      page: this.currentPage > 1 ? String(this.currentPage) : null,
-      limit: this.currentLimit !== 25 ? String(this.currentLimit) : null,
       sortBy: this.currentSortBy !== 'name' ? this.currentSortBy : null,
       sortOrder: this.currentSortOrder !== 'asc' ? this.currentSortOrder : null,
-    };
-
-    this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams,
-      queryParamsHandling: 'replace',
-      replaceUrl: true,
     });
   }
 
-  loadCities(page = 1, limit = 25, sortBy = 'name', sortOrder: 'asc' | 'desc' = 'asc'): void {
-    this.currentPage = page;
-    this.currentLimit = limit;
-    this.currentSortBy = sortBy;
-    this.currentSortOrder = sortOrder;
+  loadCities(): void {
     this.updateQueryParams();
+    this.request?.unsubscribe();
 
     this.loading.set(true);
 
-    this.citiesService
+    this.request = this.citiesService
       .getCities({
-        page,
-        limit,
-        sortBy: sortBy as 'name' | 'lat' | 'lng' | 'country_name' | 'state_name',
-        sort: sortOrder,
+        page: this.listPage.number(),
+        limit: this.listPage.size(),
+        sortBy: this.currentSortBy as 'name' | 'lat' | 'lng' | 'country_name' | 'state_name',
+        sort: this.currentSortOrder,
         search: this.searchQuery() || undefined,
         includeDisabled: this.includeDisabled(),
         country_id: this.selectedCountryId() ?? undefined,
@@ -198,6 +180,10 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          if (this.listPage.moveIntoRange(response.total)) {
+            this.loadCities();
+            return;
+          }
           this.dataSource.data = response.cities;
           this.total.set(response.total);
           this.loading.set(false);
@@ -218,48 +204,33 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
       clearTimeout(this.searchTimeout);
     }
     this.searchTimeout = setTimeout(() => {
-      if (this.paginator) {
-        this.paginator.firstPage();
-      }
+      this.listPage.number.set(1);
       this.loadCities();
     }, 300);
   }
 
   clearSearch(): void {
     this.searchQuery.set('');
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
+    this.listPage.number.set(1);
     this.loadCities();
   }
 
   onPageChange(event: PageEvent): void {
-    const sortActive = this.sort?.active || 'name';
-    const sortDirection = this.sort?.direction || 'asc';
-    this.loadCities(
-      event.pageIndex + 1,
-      event.pageSize,
-      sortActive,
-      sortDirection as 'asc' | 'desc'
-    );
+    this.listPage.number.set(event.pageIndex + 1);
+    this.listPage.size.set(event.pageSize);
+    this.loadCities();
   }
 
   onSortChange(event: Sort): void {
-    const pageIndex = this.paginator?.pageIndex || 0;
-    const pageSize = this.paginator?.pageSize || 25;
-    this.loadCities(
-      pageIndex + 1,
-      pageSize,
-      event.active,
-      (event.direction || 'asc') as 'asc' | 'desc'
-    );
+    this.currentSortBy = event.active;
+    this.currentSortOrder = event.direction || 'asc';
+    this.listPage.number.set(1);
+    this.loadCities();
   }
 
   onToggleDisabled(checked: boolean): void {
     this.includeDisabled.set(checked);
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
+    this.listPage.number.set(1);
     this.loadCities();
   }
 
@@ -351,17 +322,13 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
     if (currentState && !this.filteredStates().find((s) => s.id === currentState)) {
       this.selectedStateId.set(null);
     }
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
+    this.listPage.number.set(1);
     this.loadCities();
   }
 
   onStateChange(stateId: number | null): void {
     this.selectedStateId.set(stateId);
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
+    this.listPage.number.set(1);
     this.loadCities();
   }
 
@@ -369,14 +336,7 @@ export class CitiesListComponent implements OnInit, AfterViewInit {
     this.visitsService
       .editDate('city', city)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() =>
-        this.loadCities(
-          this.currentPage,
-          this.currentLimit,
-          this.currentSortBy,
-          this.currentSortOrder
-        )
-      );
+      .subscribe(() => this.loadCities());
   }
 
   deleteCity(city: City): void {

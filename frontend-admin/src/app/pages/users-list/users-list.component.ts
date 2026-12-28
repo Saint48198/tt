@@ -9,11 +9,11 @@ import {
   AfterViewInit,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { filter, switchMap } from 'rxjs';
+import { Subscription, filter, switchMap } from 'rxjs';
 import { RouterModule } from '@angular/router';
 import { MatTableModule, MatTableDataSource } from '@angular/material/table';
-import { MatPaginatorModule, MatPaginator, PageEvent } from '@angular/material/paginator';
-import { MatSortModule, MatSort, Sort } from '@angular/material/sort';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
+import { MatSortModule, MatSort } from '@angular/material/sort';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -25,6 +25,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { UsersService } from '../../services/users.service';
 import { User } from '../../interfaces';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
+import { ListPage } from '../../utils/list-page';
 
 @Component({
   standalone: true,
@@ -56,15 +57,19 @@ export class UsersListComponent implements OnInit, AfterViewInit {
   displayedColumns: string[] = ['username', 'email', 'roles', 'actions'];
   dataSource = new MatTableDataSource<User>([]);
 
+  readonly listPage = new ListPage();
+  private request?: Subscription;
   total = signal(0);
   loading = signal(false);
   loadFailed = signal(false);
   includeDisabled = signal(false);
 
-  @ViewChild(MatPaginator) paginator!: MatPaginator;
   @ViewChild(MatSort) sort!: MatSort;
 
   ngOnInit(): void {
+    this.listPage.changedInUrl$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadUsers());
     this.loadUsers();
   }
 
@@ -72,26 +77,27 @@ export class UsersListComponent implements OnInit, AfterViewInit {
     this.dataSource.sort = this.sort;
   }
 
-  loadUsers(
-    page = 1,
-    limit = 25,
-    sortBy: 'username' | 'email' | 'id' = 'username',
-    sortOrder: 'asc' | 'desc' = 'asc'
-  ): void {
+  loadUsers(): void {
+    this.listPage.updateUrl();
+    this.request?.unsubscribe();
     this.loading.set(true);
     this.loadFailed.set(false);
 
-    this.usersService
+    this.request = this.usersService
       .getUsers({
-        page,
-        limit,
-        sortBy,
-        sortOrder,
+        page: this.listPage.number(),
+        limit: this.listPage.size(),
+        sortBy: (this.sort?.active || 'username') as 'username' | 'email' | 'id',
+        sortOrder: this.sort?.direction || 'asc',
         includeDisabled: this.includeDisabled(),
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          if (this.listPage.moveIntoRange(response.total)) {
+            this.loadUsers();
+            return;
+          }
           this.dataSource.data = response.users;
           this.total.set(response.total);
           this.loading.set(false);
@@ -110,32 +116,19 @@ export class UsersListComponent implements OnInit, AfterViewInit {
   }
 
   onPageChange(event: PageEvent): void {
-    const sortActive = this.sort?.active || 'username';
-    const sortDirection = this.sort?.direction || 'asc';
-    this.loadUsers(
-      event.pageIndex + 1,
-      event.pageSize,
-      sortActive as 'username' | 'email' | 'id',
-      sortDirection as 'asc' | 'desc'
-    );
+    this.listPage.number.set(event.pageIndex + 1);
+    this.listPage.size.set(event.pageSize);
+    this.loadUsers();
   }
 
-  onSortChange(event: Sort): void {
-    const pageIndex = this.paginator?.pageIndex || 0;
-    const pageSize = this.paginator?.pageSize || 25;
-    this.loadUsers(
-      pageIndex + 1,
-      pageSize,
-      event.active as 'username' | 'email' | 'id',
-      (event.direction || 'asc') as 'asc' | 'desc'
-    );
+  onSortChange(): void {
+    this.listPage.number.set(1);
+    this.loadUsers();
   }
 
   onToggleDisabled(checked: boolean): void {
     this.includeDisabled.set(checked);
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
+    this.listPage.number.set(1);
     this.loadUsers();
   }
 

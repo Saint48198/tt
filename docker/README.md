@@ -157,8 +157,9 @@ a failed migration applied.
 
 With dbmate 2.28.0 installed locally, run `dbmate new descriptive_name` at the
 repository root. Keep the generated timestamped SQL under `db/migrations/`.
-Use the `-- migrate:up` and `-- migrate:down` sections, and raise an exception
-in the down section for irreversible changes. Never edit a deployed migration.
+Every new migration needs a working `-- migrate:up` section and a working
+`-- migrate:down` section that undoes it. Test up, down and up again on a
+disposable database. Never edit a deployed migration.
 Rebuild the API image even for SQL-only changes. Run `docker/test-migrations.sh`
 with a local build (or pass its release tag) to exercise disposable PostgreSQL
 databases and the Compose startup gate.

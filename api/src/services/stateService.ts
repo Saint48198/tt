@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { joinVisits, visitService } from './visitService';
+import { joinVisits, sortDirection, visitService } from './visitService';
 import { CountRow } from '@shared/types';
 
 interface State {
@@ -110,7 +110,7 @@ class StateService {
 
     if (all) {
       const states = await db.all<State>(
-        `${baseSelect} ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()}`,
+        `${baseSelect} ORDER BY ${sortByStr} ${sortDirection(sortByStr, sortOrderStr)}, states.name, states.id`,
         [...params, userId]
       );
       return { total: states.length, states };
@@ -120,7 +120,7 @@ class StateService {
     const countQuery = `SELECT COUNT(*) AS count FROM states JOIN countries ON states.country_id = countries.id ${whereClause}`;
     const totalRow = await db.get<{ count: string }>(countQuery, params);
     const states = await db.all<State>(
-      `${baseSelect} ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()} LIMIT $${paramIdx++} OFFSET $${paramIdx++}`,
+      `${baseSelect} ORDER BY ${sortByStr} ${sortDirection(sortByStr, sortOrderStr)}, states.name, states.id LIMIT $${paramIdx++} OFFSET $${paramIdx++}`,
       [...params, userId, limit, offset]
     );
     return { total: Number(totalRow?.count ?? 0), states, page, limit };

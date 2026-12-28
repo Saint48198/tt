@@ -27,6 +27,11 @@ export function joinVisits(type: VisitedType, idColumn: string, userParam: numbe
           AND v.user_id = $${userParam}::int`;
 }
 
+/** The direction for an ORDER BY. Never-visited places come last either way. */
+export function sortDirection(sortBy: string, sortOrder: string): string {
+  return sortOrder.toUpperCase() + (sortBy === 'last_visited' ? ' NULLS LAST' : '');
+}
+
 class VisitService {
   public async placeExists(type: VisitedType, id: number): Promise<boolean> {
     const place = await db.get(

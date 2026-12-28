@@ -35,6 +35,8 @@ import { PhotosService } from '../../services/photos.service';
 import { StatesService } from '../../services/states.service';
 import { CitiesService } from '../../services/cities.service';
 import { AttractionsService } from '../../services/attractions.service';
+import { lastPage, pageFromUrl } from '@shared/services';
+import { pageChangedInUrl } from '../../utils/list-page';
 import { AdminPhoto } from '@shared/types';
 import {
   PhotoEditDialogComponent,
@@ -197,6 +199,7 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
   // Infinite scroll state
   private currentPage = 1;
   private readonly pageSize = 50;
+  readonly listPageSizes = [25, 50, 100];
   listPageSize = signal(this.pageSize);
   listPageIndex = signal(0);
   editedPhotoKey = signal<number | string | null>(null);
@@ -234,14 +237,12 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
       this.viewMode.set(view);
     }
 
-    const pageParam = params.get('page');
-    const initialPage = pageParam ? Math.max(1, parseInt(pageParam, 10) || 1) : 1;
-
-    if (initialPage > 1 && this.viewMode() === 'masonry') {
-      this.loadPhotosUpToPage(initialPage);
-    } else {
-      this.loadPhotos(initialPage);
-    }
+    const limit = this.listPageSizes.find((size) => String(size) === params.get('limit'));
+    if (limit) this.listPageSize.set(limit);
+    this.openPage(pageFromUrl(params.get('page')));
+    pageChangedInUrl(this.route, () => this.currentPage)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((page) => this.openPage(page));
     this.loadAllEntityOptions();
   }
 
@@ -283,11 +284,12 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
 
   /** Sync all filter state and page number to URL query params */
   private updateUrlParams(): void {
-    const page = this.currentPage;
+    const limit = this.viewMode() === 'list' ? this.listPageSize() : this.pageSize;
     this.router.navigate([], {
       relativeTo: this.route,
       queryParams: {
-        page: page > 1 ? page : null,
+        page: this.currentPage,
+        limit: limit !== this.pageSize ? limit : null,
         country: this.countryFilter() || null,
         state: this.stateFilter() || null,
         city: this.cityFilter() || null,
@@ -300,6 +302,14 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
       },
       replaceUrl: true,
     });
+  }
+
+  private openPage(page: number): void {
+    if (page > 1 && this.viewMode() === 'masonry') {
+      this.loadPhotosUpToPage(page);
+    } else {
+      this.loadPhotos(page);
+    }
   }
 
   private loadPhotosUpToPage(targetPage: number, editedPhoto?: AdminPhoto): void {
@@ -343,10 +353,16 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          const isList = this.viewMode() === 'list';
+          const last = lastPage(response.total, isList ? limit : this.pageSize);
+          if (isList && page > last) {
+            this.requestPhotos(last, limit, last, append, editedPhoto);
+            return;
+          }
           this.countryOptions.set(response.countries);
           this.stateIdsWithPhotos.set(new Set(response.stateIds));
-          this.currentPage = loadedPage;
-          this.listPageIndex.set(this.viewMode() === 'list' ? loadedPage - 1 : 0);
+          this.currentPage = Math.min(loadedPage, last);
+          this.listPageIndex.set(isList ? this.currentPage - 1 : 0);
           this.updateUrlParams();
           this.photos.update((current) =>
             append ? [...current, ...response.photos] : response.photos

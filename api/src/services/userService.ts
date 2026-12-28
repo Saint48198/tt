@@ -71,7 +71,7 @@ class UserService {
 
     if (all) {
       const users = await db.all<User>(
-        `${baseSelect} ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()}`
+        `${baseSelect} ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()}, u.id`
       );
       return { total: users.length, users };
     }
@@ -82,7 +82,7 @@ class UserService {
       `SELECT COUNT(*) AS count FROM users ${countFilter}`
     );
     const users = await db.all<User>(
-      `${baseSelect} ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()} LIMIT $1 OFFSET $2`,
+      `${baseSelect} ORDER BY ${sortByStr} ${sortOrderStr.toUpperCase()}, u.id LIMIT $1 OFFSET $2`,
       [limit, offset]
     );
     return { total: Number(totalRow?.count ?? 0), users, page, limit };

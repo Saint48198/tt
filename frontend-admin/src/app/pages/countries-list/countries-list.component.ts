@@ -6,15 +6,14 @@ import {
   inject,
   signal,
   ViewChild,
-  AfterViewInit,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { filter, switchMap } from 'rxjs';
+import { Subscription, filter, switchMap } from 'rxjs';
 import { DatePipe } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { MatTableModule, MatTableDataSource } from '@angular/material/table';
-import { MatPaginatorModule, MatPaginator, PageEvent } from '@angular/material/paginator';
-import { MatSortModule, MatSort, Sort } from '@angular/material/sort';
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
+import { MatSortModule, MatSort } from '@angular/material/sort';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -27,6 +26,7 @@ import { Country, CountryListParams } from '../../interfaces';
 import { AuthService } from '@shared/services';
 import { VisitsService } from '../../services/visits.service';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
+import { ListPage } from '../../utils/list-page';
 
 const sortFields = [
   'name',
@@ -61,7 +61,7 @@ const sortFields = [
   templateUrl: './countries-list.component.html',
   styleUrl: './countries-list.component.scss',
 })
-export class CountriesListComponent implements OnInit, AfterViewInit {
+export class CountriesListComponent implements OnInit {
   private readonly countriesService = inject(CountriesService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
@@ -81,35 +81,41 @@ export class CountriesListComponent implements OnInit, AfterViewInit {
   ];
   dataSource = new MatTableDataSource<Country>([]);
 
+  readonly listPage = new ListPage();
+  private request?: Subscription;
   total = signal(0);
   loading = signal(false);
   includeDisabled = signal(false);
 
-  @ViewChild(MatPaginator) paginator!: MatPaginator;
   @ViewChild(MatSort) sort!: MatSort;
 
   ngOnInit(): void {
+    this.listPage.changedInUrl$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.loadCountries());
     this.loadCountries();
   }
 
-  ngAfterViewInit(): void {
-    this.dataSource.sort = this.sort;
-  }
-
-  loadCountries(page = 1, limit = 25, sortBy = 'name', sortOrder: 'asc' | 'desc' = 'asc'): void {
+  loadCountries(): void {
+    this.listPage.updateUrl();
+    this.request?.unsubscribe();
     this.loading.set(true);
 
-    this.countriesService
+    this.request = this.countriesService
       .getCountries({
-        page,
-        limit,
-        sortBy: sortFields.find((field) => field === sortBy) ?? 'name',
-        sortOrder,
+        page: this.listPage.number(),
+        limit: this.listPage.size(),
+        sortBy: sortFields.find((field) => field === this.sort?.active) ?? 'name',
+        sortOrder: this.sort?.direction || 'asc',
         includeDisabled: this.includeDisabled(),
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          if (this.listPage.moveIntoRange(response.total)) {
+            this.loadCountries();
+            return;
+          }
           this.dataSource.data = response.countries;
           this.total.set(response.total);
           this.loading.set(false);
@@ -125,32 +131,19 @@ export class CountriesListComponent implements OnInit, AfterViewInit {
   }
 
   onPageChange(event: PageEvent): void {
-    const sortActive = this.sort?.active || 'name';
-    const sortDirection = this.sort?.direction || 'asc';
-    this.loadCountries(
-      event.pageIndex + 1,
-      event.pageSize,
-      sortActive,
-      sortDirection as 'asc' | 'desc'
-    );
+    this.listPage.number.set(event.pageIndex + 1);
+    this.listPage.size.set(event.pageSize);
+    this.loadCountries();
   }
 
-  onSortChange(event: Sort): void {
-    const pageIndex = this.paginator?.pageIndex || 0;
-    const pageSize = this.paginator?.pageSize || 25;
-    this.loadCountries(
-      pageIndex + 1,
-      pageSize,
-      event.active,
-      (event.direction || 'asc') as 'asc' | 'desc'
-    );
+  onSortChange(): void {
+    this.listPage.number.set(1);
+    this.loadCountries();
   }
 
   onToggleDisabled(checked: boolean): void {
     this.includeDisabled.set(checked);
-    if (this.paginator) {
-      this.paginator.firstPage();
-    }
+    this.listPage.number.set(1);
     this.loadCountries();
   }
 
@@ -158,12 +151,7 @@ export class CountriesListComponent implements OnInit, AfterViewInit {
     this.visitsService
       .editDate('country', country)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() =>
-        this.onSortChange({
-          active: this.sort?.active || 'name',
-          direction: this.sort?.direction || 'asc',
-        })
-      );
+      .subscribe(() => this.loadCountries());
   }
 
   deleteCountry(country: Country): void {

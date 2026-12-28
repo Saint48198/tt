@@ -13,6 +13,8 @@ import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { appRoutes } from '../../app.routes';
 import { PhotoMapComponent } from '../photo-map/photo-map.component';
+import { ExploreService } from '../../services/explore.service';
+import { PhotoService } from '../../services/photo.service';
 import { ExploreTileComponent } from './explore-tile/explore-tile.component';
 import { ExploreComponent } from './explore.component';
 import { requireValue } from './require-value.testing';
@@ -565,7 +567,7 @@ describe('Explore map', () => {
     expect(pin).toBeDefined();
     requireValue(pin, 'pin').fire('click');
 
-    expect(loadDetail).toHaveBeenCalledWith(attraction, 'traveler');
+    expect(loadDetail).toHaveBeenCalledWith(attraction, 'traveler', 1);
     expect(component.level()).toBe('attraction');
     expect(TestBed.inject(Location).path()).toBe('/traveler/explore/EX/attractions/point-park');
   });
@@ -603,7 +605,7 @@ describe('Explore map', () => {
     expect(pin).toBeDefined();
     requireValue(pin, 'pin').fire('click');
 
-    expect(loadDetail).toHaveBeenCalledWith(city, 'traveler');
+    expect(loadDetail).toHaveBeenCalledWith(city, 'traveler', 1);
     expect(component.level()).toBe('city');
     expect(TestBed.inject(Location).path()).toBe(url);
   });
@@ -1663,4 +1665,49 @@ describe('Explore list and detail page navigation', () => {
       expect(TestBed.inject(Location).path()).toBe(`${url}/first-place`);
     }
   );
+
+  describe('photo page in the URL', () => {
+    const paris = '/traveler/explore/FR/paris';
+
+    function openCity(url: string, total: number) {
+      const fixture = TestBed.createComponent(ExploreComponent);
+      const component = fixture.componentInstance;
+      const location = TestBed.inject(Location);
+      const getCityPhotos = vi
+        .spyOn(TestBed.inject(PhotoService), 'getCityPhotos')
+        .mockImplementation((_id, page = 1, limit = 15) => of({ photos: [], total, page, limit }));
+      location.replaceState(url);
+      component.level.set('city');
+      const city = { id: 2, name: 'Paris', lat: 48, lng: 2 };
+      vi.spyOn(TestBed.inject(ExploreService), 'getCityById').mockReturnValue(of(city));
+      vi.spyOn(TestBed.inject(ExploreService), 'getWikipediaContent').mockReturnValue(of(null));
+      component['loadCityDetail$'](city).subscribe();
+      TestBed.tick();
+      return { component, location, getCityPhotos };
+    }
+
+    it('adds page=1 when it is missing and follows the page buttons', () => {
+      const { component, location } = openCity(paris, 40);
+      expect(location.path()).toBe(`${paris}?page=1`);
+      component.detailService.fetchPhotosPage(2);
+      TestBed.tick();
+      expect(location.path()).toBe(`${paris}?page=2`);
+    });
+
+    it('opens the page in the URL', () => {
+      const { component, location } = openCity(`${paris}?page=3`, 40);
+      expect(component.detailService.photosPage()).toBe(3);
+      expect(location.path()).toBe(`${paris}?page=3`);
+    });
+
+    it('shows the last page when the page is past the end', () => {
+      const { location, getCityPhotos } = openCity(`${paris}?page=99`, 40);
+      expect(getCityPhotos.mock.calls.map(([, page]) => page)).toEqual([99, 3]);
+      expect(location.path()).toBe(`${paris}?page=3`);
+    });
+
+    it('leaves the URL alone when all photos fit on one page', () => {
+      expect(openCity(paris, 15).location.path()).toBe(paris);
+    });
+  });
 });

@@ -28,7 +28,7 @@ import {
   LightboxComponent,
   LightboxPhoto,
 } from '@shared/components';
-import { formatPageTitle } from '@shared/services';
+import { formatPageTitle, pageFromUrl } from '@shared/services';
 import {
   ExploreService,
   ExploreDetailService,
@@ -534,6 +534,18 @@ export class ExploreComponent implements OnInit, OnDestroy {
     this.title.setTitle(formatPageTitle((!opening && this.currentTitle()) || 'Explore'));
   });
 
+  /** Keep the photo page in the URL whenever a city or attraction has more than one. */
+  private readonly photosPageUrl = effect(() => {
+    const isDetail = this.level() === 'city' || this.level() === 'attraction';
+    if (!isDetail || this.detailService.photosLoading()) return;
+    if (this.detailService.totalPhotoPages() === 1) return;
+    const page = String(this.detailService.photosPage());
+    const url = this.router.parseUrl(this.location.path());
+    if (url.queryParams['page'] === page) return;
+    url.queryParams = { ...url.queryParams, page };
+    this.location.replaceState(this.router.serializeUrl(url));
+  });
+
   ngOnInit(): void {
     // Get username from parent route
     let currentRoute: ActivatedRoute | null = this.route;
@@ -778,7 +790,12 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
   private loadCityDetail$(city: ExploreCity): Observable<void> {
     this.level.set('city');
-    return this.detailService.loadCityDetail$(city, this.username());
+    return this.detailService.loadCityDetail$(city, this.username(), this.photosPageFromUrl());
+  }
+
+  /** Opening a place from a list clears the page, so only a direct link or reload has one. */
+  private photosPageFromUrl(): number {
+    return pageFromUrl(this.router.parseUrl(this.location.path()).queryParamMap.get('page'));
   }
 
   private loadAttractionsForUrl$(
@@ -804,7 +821,11 @@ export class ExploreComponent implements OnInit, OnDestroy {
 
   private loadAttractionDetail$(attraction: ExploreAttraction): Observable<void> {
     this.level.set('attraction');
-    return this.detailService.loadAttractionDetail$(attraction, this.username());
+    return this.detailService.loadAttractionDetail$(
+      attraction,
+      this.username(),
+      this.photosPageFromUrl()
+    );
   }
 
   // --- Navigation (updates URL without re-routing) ---
