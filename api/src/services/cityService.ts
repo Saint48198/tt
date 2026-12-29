@@ -1,5 +1,6 @@
+import type { PoolClient } from 'pg';
 import { db } from '../db';
-import { joinVisits, sortDirection, visitService } from './visitService';
+import { joinVisits, plainName, sortDirection, visitService } from './visitService';
 
 /**
  * Thrown when an attempt is made to create/rename a city into an
@@ -224,10 +225,12 @@ class CityService {
     },
     userId: number
   ): Promise<{ id: number }> {
-    const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = data;
+    const { lat, lng, state_id, country_id, last_visited, wiki_term } = data;
+    const name = data.name.trim();
 
-    // Prevent duplicates: same name + country + state (where state may be NULL).
-    const dup = await this.findDuplicateCity(name, country_id, state_id);
+    // Prevent duplicates: same name + country + state. When only one of the two
+    // has a state, they count as the same city.
+    const dup = await this.findDuplicateCity(name, country_id, state_id, { looseState: true });
     if (dup) {
       throw new DuplicateCityError(name, dup.state_name ?? undefined, dup.country_name ?? '');
     }
@@ -249,6 +252,38 @@ class CityService {
     }
   }
 
+  /**
+   * The id of a city, which is added first if it is not in the list yet. Runs in the
+   * transaction of the given client.
+   */
+  public async findOrAddCity(
+    client: PoolClient,
+    city: {
+      name: string;
+      lat: number;
+      lng: number;
+      state_id?: number;
+      country_id: number;
+      wiki_term?: string;
+    }
+  ): Promise<number> {
+    const { name, lat, lng, state_id, country_id, wiki_term } = city;
+    const find = () =>
+      this.findDuplicateCity(name, country_id, state_id, { looseState: true, client });
+
+    const known = await find();
+    if (known) return known.id;
+    const added = await client.query<{ id: number }>(
+      `INSERT INTO cities (name, lat, lng, state_id, country_id, wiki_term)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`,
+      [name, lat, lng, state_id || null, country_id, wiki_term]
+    );
+    // Nothing is added if another request has just added the same city.
+    const id = added.rows[0]?.id ?? (await find())?.id;
+    if (id === undefined) throw new Error(`Could not add the city ${name}`);
+    return id;
+  }
+
   public async updateCity(
     id: number | string,
     data: {
@@ -262,10 +297,13 @@ class CityService {
     },
     userId: number
   ): Promise<{ success: boolean; changes: number }> {
-    const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = data;
+    const { lat, lng, state_id, country_id, last_visited, wiki_term } = data;
+    const name = data.name.trim();
 
     // Prevent renaming into an existing (name, country, state) triple.
-    const dup = await this.findDuplicateCity(name, country_id, state_id, Number(id));
+    const dup = await this.findDuplicateCity(name, country_id, state_id, {
+      excludeId: Number(id),
+    });
     if (dup) {
       throw new DuplicateCityError(name, dup.state_name ?? undefined, dup.country_name ?? '');
     }
@@ -287,42 +325,40 @@ class CityService {
   }
 
   /**
-   * Look up an existing city with the same case-insensitive name, country_id
-   * and state_id (state_id NULL matches state_id NULL). Optionally excludes
-   * a specific city id (used when updating).
+   * Look up an existing city with the same name, country_id and state_id
+   * (state_id NULL matches state_id NULL). Names are compared without regard to
+   * case, accents or surrounding spaces.
+   *
+   * looseState also matches when only one of the two has a state. The same state goes first.
+   * excludeId leaves out one city (used when updating).
+   * client runs the query in its transaction.
    */
   private async findDuplicateCity(
     name: string,
     countryId: number,
     stateId: number | undefined,
-    excludeId?: number
+    {
+      looseState = false,
+      excludeId,
+      client,
+    }: { looseState?: boolean; excludeId?: number; client?: PoolClient } = {}
   ): Promise<{ id: number; country_name: string | null; state_name: string | null } | undefined> {
-    const params: any[] = [name.trim(), countryId];
-    let sql = `
-      SELECT ci.id,
-             co.name AS country_name,
-             s.name  AS state_name
-        FROM cities ci
-        JOIN countries co ON co.id = ci.country_id
-        LEFT JOIN states s ON s.id = ci.state_id
-       WHERE ci.disabled_date IS NULL
-         AND LOWER(ci.name) = LOWER($1)
-         AND ci.country_id = $2`;
-    if (stateId != null) {
-      params.push(stateId);
-      sql += ` AND ci.state_id = $${params.length}`;
-    } else {
-      sql += ` AND ci.state_id IS NULL`;
-    }
-    if (excludeId != null) {
-      params.push(excludeId);
-      sql += ` AND ci.id <> $${params.length}`;
-    }
-    sql += ` LIMIT 1`;
-    return db.get<{ id: number; country_name: string | null; state_name: string | null }>(
-      sql,
-      params
-    );
+    const query = `SELECT ci.id,
+              co.name AS country_name,
+              s.name  AS state_name
+         FROM cities ci
+         JOIN countries co ON co.id = ci.country_id
+         LEFT JOIN states s ON s.id = ci.state_id
+        WHERE ci.disabled_date IS NULL
+          AND ${plainName('ci.name')} = ${plainName('$1::text')}
+          AND ci.country_id = $2
+          AND (ci.state_id IS NOT DISTINCT FROM $3::int
+               OR ($4::boolean AND (ci.state_id IS NULL OR $3::int IS NULL)))
+          AND ($5::int IS NULL OR ci.id <> $5::int)
+        ORDER BY (ci.state_id IS NOT DISTINCT FROM $3::int) DESC, ci.id
+        LIMIT 1`;
+    const params = [name, countryId, stateId || null, looseState, excludeId ?? null];
+    return client ? (await client.query(query, params)).rows[0] : db.get(query, params);
   }
 
   public async deleteCity(id: number | string): Promise<{ success: boolean; changes: number }> {

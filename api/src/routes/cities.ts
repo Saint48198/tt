@@ -1,8 +1,10 @@
-import { requireAdmin } from '../utils/authUtil';
+import { isAdmin, requireAdmin, requireUser } from '../utils/authUtil';
 import { hasCoordinates } from '../utils/coordinates';
 import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
 import { cityService, DuplicateCityError } from '../services/cityService';
+import { geocodeService } from '../services/geocodeService';
+import { infoService } from '../services/infoService';
 
 const router = Router();
 
@@ -44,11 +46,60 @@ router.get('/api/cities', async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * Adds a suggested city for someone who is not an admin. They choose the city and
+ * their own visited date. Everything else comes from the lookup, not the request.
+ */
+async function addSuggestedCity(req: Request, res: Response) {
+  const { place_id, last_visited } = req.body;
+  if (!Number.isSafeInteger(place_id) || place_id <= 0) {
+    return res.status(403).json({ error: 'Only admins can enter city details. Pick a city.' });
+  }
+
+  let city;
+  try {
+    city = await geocodeService.getSuggestedCity(place_id);
+  } catch (error) {
+    console.error('City lookup error:', error instanceof Error ? error.message : error);
+    return res.status(502).json({ error: 'City lookup is unavailable right now.' });
+  }
+  if (!city) return res.status(400).json({ error: 'That place is not a city.' });
+  if (city.country_id === null) {
+    return res.status(400).json({ error: `${city.country} is not in the countries list.` });
+  }
+
+  try {
+    // The city can do without a Wikipedia term.
+    const article = await infoService.findCityArticle(city).catch(() => null);
+    const { id } = await cityService.createCity(
+      {
+        name: city.name,
+        lat: city.lat,
+        lng: city.lng,
+        state_id: city.state_id ?? undefined,
+        country_id: city.country_id,
+        last_visited,
+        wiki_term: article ?? undefined,
+      },
+      res.locals.actor.id
+    );
+    return res.status(201).json({ message: 'City added successfully.', id });
+  } catch (error) {
+    if (error instanceof DuplicateCityError) {
+      return res.status(409).json({ error: error.message, code: error.code });
+    }
+    console.error('Failed to add city:', error);
+    return res.status(500).json({ error: 'Failed to add city' });
+  }
+}
+
 // POST /api/cities
-router.post('/api/cities', requireAdmin, async (req: Request, res: Response) => {
+router.post('/api/cities', requireUser, async (req: Request, res: Response) => {
+  if (!isAdmin(res.locals.actor)) return addSuggestedCity(req, res);
+
   const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = req.body;
 
-  if (!name || !country_id || !hasCoordinates(lat, lng)) {
+  if (typeof name !== 'string' || !name.trim() || !country_id || !hasCoordinates(lat, lng)) {
     return res.status(400).json({
       error: 'City name, latitude, longitude, and country are required.',
     });
@@ -104,7 +155,7 @@ router.put('/api/cities/:id', requireAdmin, async (req: Request, res: Response) 
   const { id } = req.params;
   const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = req.body;
 
-  if (!name || !country_id || !hasCoordinates(lat, lng)) {
+  if (typeof name !== 'string' || !name.trim() || !country_id || !hasCoordinates(lat, lng)) {
     return res.status(400).json({
       error: 'City name, latitude, longitude, and country are required.',
     });

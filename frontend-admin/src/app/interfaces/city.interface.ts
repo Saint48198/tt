@@ -3,6 +3,7 @@ export type {
   CityAlias,
   CityListResponse,
   CityListParams,
+  AddSuggestedCityRequest,
   CreateCityRequest,
   UpdateCityRequest,
   CityResponse,

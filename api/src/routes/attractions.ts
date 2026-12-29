@@ -1,8 +1,10 @@
-import { requireAdmin } from '../utils/authUtil';
+import { isAdmin, requireAdmin, requireUser } from '../utils/authUtil';
 import { hasCoordinates } from '../utils/coordinates';
 import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
-import { attractionService } from '../services/attractionService';
+import { attractionService, DuplicateAttractionError } from '../services/attractionService';
+import { geocodeService } from '../services/geocodeService';
+import { infoService } from '../services/infoService';
 
 const router = Router();
 
@@ -114,15 +116,85 @@ router.get('/api/attractions', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/attractions
-router.post('/api/attractions', requireAdmin, async (req: Request, res: Response) => {
-  const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
-    req.body;
+/**
+ * Adds a suggested attraction for someone who is not an admin. They choose the attraction
+ * and their own visited date. Everything else comes from the lookups, not the request.
+ */
+async function addSuggestedAttraction(req: Request, res: Response) {
+  const { place_id, last_visited } = req.body;
+  if (typeof place_id !== 'string' || !/^[A-Z]\d{1,15}$/.test(place_id)) {
+    return res
+      .status(403)
+      .json({ error: 'Only admins can enter attraction details. Pick an attraction.' });
+  }
 
-  if (!name || !country_id || !hasCoordinates(lat, lng)) {
+  let attraction, place;
+  try {
+    attraction = await geocodeService.getSuggestedAttraction(place_id);
+    if (!attraction) return res.status(400).json({ error: 'That place is not an attraction.' });
+    place = await geocodeService.findPlace(attraction.lat, attraction.lng);
+  } catch (error) {
+    console.error('Attraction lookup error:', error instanceof Error ? error.message : error);
+    return res.status(502).json({ error: 'Attraction lookup is unavailable right now.' });
+  }
+  if (!place) return res.status(400).json({ error: 'No country was found at this location.' });
+  if (place.country_id === null) {
+    return res.status(400).json({ error: `${place.country} is not in the countries list.` });
+  }
+
+  try {
+    const { name, lat, lng } = attraction;
+    // The attraction can do without these.
+    const facts = await infoService.getAttractionFacts(attraction).catch(() => null);
+    const types = facts ? await attractionService.getAttractionTypes() : [];
+    const { id } = await attractionService.createAttraction(
+      {
+        name,
+        lat,
+        lng,
+        country_id: place.country_id,
+        state_ids: place.state_id === null ? [] : [place.state_id],
+        type_ids: types.filter(({ slug }) => facts?.types.includes(slug)).map((type) => type.id),
+        last_visited,
+        wiki_term: facts?.title ?? undefined,
+        description: facts?.description,
+      },
+      res.locals.actor.id
+    );
+    return res.status(201).json({ message: 'Attraction added successfully.', id });
+  } catch (error) {
+    if (error instanceof DuplicateAttractionError) {
+      return res.status(409).json({ error: error.message, code: error.code });
+    }
+    console.error('Failed to add attraction:', error);
+    return res.status(500).json({ error: 'Failed to add attraction.' });
+  }
+}
+
+// POST /api/attractions
+router.post('/api/attractions', requireUser, async (req: Request, res: Response) => {
+  if (!isAdmin(res.locals.actor)) return addSuggestedAttraction(req, res);
+
+  const {
+    name,
+    country_id,
+    state_id,
+    state_ids,
+    type_ids,
+    lat,
+    lng,
+    last_visited,
+    wiki_term,
+    description,
+  } = req.body;
+
+  if (typeof name !== 'string' || !name.trim() || !country_id || !hasCoordinates(lat, lng)) {
     return res.status(400).json({
       error: 'Name, country_id, latitude, and longitude are required.',
     });
+  }
+  if (typeof description === 'string' && description.length > 255) {
+    return res.status(400).json({ error: 'Description must be 255 characters or less.' });
   }
 
   try {
@@ -139,6 +211,7 @@ router.post('/api/attractions', requireAdmin, async (req: Request, res: Response
         lng: parseFloat(lng),
         last_visited,
         wiki_term,
+        description: typeof description === 'string' ? description : undefined,
       },
       res.locals.actor.id
     );
@@ -148,6 +221,9 @@ router.post('/api/attractions', requireAdmin, async (req: Request, res: Response
       id: result.id,
     });
   } catch (error) {
+    if (error instanceof DuplicateAttractionError) {
+      return res.status(409).json({ error: error.message, code: error.code });
+    }
     console.error('Failed to add attraction:', error);
     return res.status(500).json({ error: 'Failed to add attraction.' });
   }
@@ -174,13 +250,26 @@ router.get('/api/attractions/:id', async (req: Request, res: Response) => {
 // PUT /api/attractions/:id
 router.put('/api/attractions/:id', requireAdmin, async (req: Request, res: Response) => {
   const { id } = req.params;
-  const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
-    req.body;
+  const {
+    name,
+    country_id,
+    state_id,
+    state_ids,
+    type_ids,
+    lat,
+    lng,
+    last_visited,
+    wiki_term,
+    description,
+  } = req.body;
 
   if (!name || !country_id || !hasCoordinates(lat, lng)) {
     return res.status(400).json({
       error: 'Name, country_id, latitude, and longitude are required.',
     });
+  }
+  if (typeof description === 'string' && description.length > 255) {
+    return res.status(400).json({ error: 'Description must be 255 characters or less.' });
   }
 
   try {
@@ -198,6 +287,7 @@ router.put('/api/attractions/:id', requireAdmin, async (req: Request, res: Respo
         lng: parseFloat(lng),
         last_visited,
         wiki_term,
+        description: typeof description === 'string' ? description : undefined,
       },
       res.locals.actor.id
     );

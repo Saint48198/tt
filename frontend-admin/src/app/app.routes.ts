@@ -1,5 +1,6 @@
+import { inject } from '@angular/core';
 import { Route } from '@angular/router';
-import { adminGuard, authGuard } from '@shared/services';
+import { AuthService, adminGuard, authGuard } from '@shared/services';
 import { unsavedChangesGuard } from './guards/unsaved-changes.guard';
 
 /** Pages for admins only. Other signed-in users go to their photos instead. */
@@ -98,10 +99,10 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'cities/new',
-    title: 'Add City',
+    title: () => (inject(AuthService).hasRole('admin') ? 'Add City' : 'Add Visited City'),
     loadComponent: () =>
       import('./pages/city-edit/city-edit.component').then((m) => m.CityEditComponent),
-    ...adminOnly,
+    canActivate: [authGuard],
     canDeactivate: [unsavedChangesGuard],
   },
   {
@@ -132,12 +133,13 @@ export const appRoutes: Route[] = [
   },
   {
     path: 'attractions/new',
-    title: 'Add Attraction',
+    title: () =>
+      inject(AuthService).hasRole('admin') ? 'Add Attraction' : 'Add Visited Attraction',
     loadComponent: () =>
       import('./pages/attraction-edit/attraction-edit.component').then(
         (m) => m.AttractionEditComponent
       ),
-    ...adminOnly,
+    canActivate: [authGuard],
   },
   {
     path: 'attractions/:id',

@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
+import { Title } from '@angular/platform-browser';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -68,17 +69,35 @@ describe('Access to the admin panel', () => {
       '/countries/1',
       '/states/1',
       '/cities/1',
-      '/cities/new',
       '/attractions/1',
-      '/attractions/new',
     ]) {
       await harness.navigateByUrl(path);
       expect(TestBed.inject(Router).url).toBe('/photos');
     }
-    for (const path of ['/countries', '/states', '/cities', '/attractions', '/trips']) {
+    for (const path of [
+      '/countries',
+      '/states',
+      '/cities',
+      '/cities/new',
+      '/attractions',
+      '/attractions/new',
+      '/trips',
+    ]) {
       await harness.navigateByUrl(path);
       expect(TestBed.inject(Router).url).toBe(path);
     }
+  });
+
+  it.each([
+    ['user', '/cities/new', 'Add Visited City'],
+    ['admin', '/cities/new', 'Add City'],
+    ['user', '/attractions/new', 'Add Visited Attraction'],
+    ['admin', '/attractions/new', 'Add Attraction'],
+  ])('titles for %s the page %s "%s"', async (role, path, title) => {
+    signIn(role);
+    const harness = await RouterTestingHarness.create(path);
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent?.trim()).toBe(title);
+    expect(TestBed.inject(Title).getTitle()).toBe(title);
   });
 
   it('sends signed-out visitors to the sign-in page', async () => {
@@ -103,13 +122,20 @@ describe('Access to the admin panel', () => {
       fixture.componentInstance.dataSource.data = [place];
       fixture.detectChanges();
       const icons = (fixture.nativeElement as HTMLElement).querySelectorAll('td mat-icon');
-      expect(Array.from(icons, (icon) => icon.textContent?.trim())).toEqual(actions);
+      // Admins edit their own visited date from the city and attraction lists too.
+      const hasVisitDate = role === 'admin' && (type === 'city' || type === 'attraction');
+      expect(Array.from(icons, (icon) => icon.textContent?.trim())).toEqual(
+        hasVisitDate ? ['edit_calendar', ...actions] : actions
+      );
       const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll(
         '.header-actions button.mat-mdc-button-base'
       );
       const label = buttons[0].textContent?.replace(/\s+/g, ' ').trim().toLowerCase();
       expect(buttons).toHaveLength(1);
-      expect(label).toContain(`${headerButton} ${type}`.toLowerCase());
+      // Members can add a visited city or attraction, but only request the other places.
+      const canAddVisited = role === 'user' && (type === 'city' || type === 'attraction');
+      const expected = canAddVisited ? `Add Visited ${type}` : `${headerButton} ${type}`;
+      expect(label).toContain(expected.toLowerCase());
     }
   });
 
@@ -136,6 +162,19 @@ describe('Access to the admin panel', () => {
     expect(request.request.body).toEqual({ last_visited: '2023-11-01' });
     request.flush({});
     expect(saved).toHaveBeenCalledOnce();
+  });
+
+  it('saves nothing when the date window is cancelled', async () => {
+    signIn('user');
+    const saved = vi.fn();
+    TestBed.inject(VisitsService).editDate('city', { id: 4, name: 'Rome' }).subscribe(saved);
+    const dialog = TestBed.inject(MatDialog).openDialogs[0];
+    const closed = new Promise((resolve) => dialog.afterClosed().subscribe(resolve));
+    await new Promise((resolve) => setTimeout(resolve));
+    document.querySelector<HTMLElement>('app-visit-date-dialog [mat-dialog-close]')?.click();
+    await closed;
+    TestBed.inject(HttpTestingController).expectNone('/api/visits/city/4');
+    expect(saved).not.toHaveBeenCalled();
   });
 
   it.each([

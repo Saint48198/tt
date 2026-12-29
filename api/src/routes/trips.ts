@@ -1,7 +1,7 @@
 import { requireUser } from '../utils/authUtil';
 import { travelerId } from '../utils/traveler';
 import { Router, Request, Response } from 'express';
-import { tripService } from '../services/tripService';
+import { PlanCityError, tripService } from '../services/tripService';
 
 const router = Router();
 
@@ -34,6 +34,9 @@ router.post('/api/trips', requireUser, async (req: Request, res: Response) => {
 
     return res.status(201).json({ id: result.id });
   } catch (error) {
+    if (error instanceof PlanCityError) {
+      return res.status(error.status).json({ error: error.message });
+    }
     console.error(error);
     return res.status(500).json({ error: 'Failed to create trip' });
   }
@@ -92,6 +95,9 @@ router.put('/api/trips/:id', requireUser, async (req: Request, res: Response) =>
 
     return res.status(200).json({ changes: result.changes });
   } catch (error) {
+    if (error instanceof PlanCityError) {
+      return res.status(error.status).json({ error: error.message });
+    }
     console.error(error);
     return res.status(500).json({ error: 'Failed to update trip' });
   }

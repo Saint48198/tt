@@ -29,16 +29,16 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatDialogModule } from '@angular/material/dialog';
 import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
-import { AuthService } from '@shared/services';
+import { CityFieldComponent, PickedCity } from '../../components/city-field/city-field.component';
 import { TripsService } from '../../services/trips.service';
 import { CountriesService } from '../../services/countries.service';
 import { CitiesService } from '../../services/cities.service';
-import { GeocodeService } from '../../services/geocode.service';
 import { HasUnsavedChanges } from '@shared/services';
 import {
   Trip,
   Country,
   City,
+  PlanCity,
   PlanItem,
   AnyPlanItem,
   PlanItemType,
@@ -76,6 +76,7 @@ import {
     MatAutocompleteModule,
     MatDialogModule,
     DragDropModule,
+    CityFieldComponent,
   ],
   templateUrl: './trip-edit.component.html',
   styleUrl: './trip-edit.component.scss',
@@ -88,12 +89,9 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
   private readonly tripsService = inject(TripsService);
   private readonly countriesService = inject(CountriesService);
   private readonly citiesService = inject(CitiesService);
-  private readonly geocodeService = inject(GeocodeService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly datePipe = inject(DatePipe);
   private readonly destroyRef = inject(DestroyRef);
-  /** Only admins can add countries and cities. */
-  readonly isAdmin = inject(AuthService).hasRole('admin');
 
   form!: FormGroup;
   loading = signal(false);
@@ -116,23 +114,6 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
     if (this.saved) return false;
     return (this.form?.dirty ?? false) || this.planDirty();
   }
-
-  // Inline add new country
-  addingNewCountryFor = signal<string | null>(null); // tracks which country field is adding
-  newCountryName = signal('');
-  newCountryLat = signal<number | null>(null);
-  newCountryLng = signal<number | null>(null);
-  geocodingCountry = signal(false);
-  savingCountry = signal(false);
-
-  // Inline add new city
-  addingNewCityFor = signal<string | null>(null);
-  newCityName = signal('');
-  newCityCountryId = signal<number | null>(null);
-  newCityLat = signal<number | null>(null);
-  newCityLng = signal<number | null>(null);
-  geocodingCity = signal(false);
-  savingCity = signal(false);
 
   // Adding new plan item
   addingItemType = signal<PlanItemType | null>(null);
@@ -162,7 +143,7 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
   derivedCountries = computed(() => {
     const items = this.planItems();
     const allCountries = this.countries();
-    const countryIds = new Set<number>();
+    const countryIds = new Set<number | null>();
 
     for (const item of items) {
       switch (item.type) {
@@ -270,202 +251,6 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
       });
   }
 
-  /** Read a coordinate field. Empty is null, and 0 is a valid coordinate. */
-  parseCoordinate(event: Event): number | null {
-    const { value } = event.target as HTMLInputElement;
-    return value.trim() === '' || !Number.isFinite(Number(value)) ? null : Number(value);
-  }
-
-  // ── Inline add new country ──
-
-  startAddCountry(fieldKey: string): void {
-    this.addingNewCountryFor.set(fieldKey);
-    this.newCountryName.set('');
-    this.newCountryLat.set(null);
-    this.newCountryLng.set(null);
-  }
-
-  cancelAddCountry(): void {
-    this.addingNewCountryFor.set(null);
-    this.newCountryName.set('');
-    this.newCountryLat.set(null);
-    this.newCountryLng.set(null);
-  }
-
-  confirmAddCountry(fieldKey: string): void {
-    const name = this.newCountryName().trim();
-    const lat = this.newCountryLat();
-    const lng = this.newCountryLng();
-    if (!name || lat === null || lng === null) return;
-
-    this.savingCountry.set(true);
-    const slug = name.toLowerCase().replace(/\s+/g, '-');
-    const geoMapId = `new-${slug}-${Date.now()}`;
-    this.countriesService
-      .createCountry({ name, abbreviation: '', lat, lng, slug, geo_map_id: geoMapId })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (response) => {
-          if (response.id == null) {
-            this.savingCountry.set(false);
-            this.snackBar.open('Missing country ID', 'Close', { duration: 3000 });
-            return;
-          }
-          const newCountry: Country = { id: response.id, name, abbreviation: '', lat, lng };
-          this.countries.update((c) =>
-            [...c, newCountry].sort((a, b) => a.name.localeCompare(b.name))
-          );
-          // Set the value on the plan item form
-          if (this.planItemForm) {
-            this.planItemForm().get(fieldKey)?.setValue(response.id);
-          }
-          this.snackBar.open(`Country "${name}" added`, 'Close', { duration: 3000 });
-          this.addingNewCountryFor.set(null);
-          this.newCountryName.set('');
-          this.newCountryLat.set(null);
-          this.newCountryLng.set(null);
-          this.savingCountry.set(false);
-        },
-        error: (err) => {
-          this.snackBar.open(err?.error?.error || 'Failed to create country', 'Close', {
-            duration: 5000,
-            panelClass: 'error-snackbar',
-          });
-          this.savingCountry.set(false);
-        },
-      });
-  }
-
-  // ── Inline add new city ──
-
-  startAddCity(fieldKey: string): void {
-    this.addingNewCityFor.set(fieldKey);
-    this.newCityName.set('');
-    this.newCityCountryId.set(null);
-    this.newCityLat.set(null);
-    this.newCityLng.set(null);
-  }
-
-  cancelAddCity(): void {
-    this.addingNewCityFor.set(null);
-    this.newCityName.set('');
-    this.newCityCountryId.set(null);
-    this.newCityLat.set(null);
-    this.newCityLng.set(null);
-  }
-
-  confirmAddCity(fieldKey: string): void {
-    const name = this.newCityName().trim();
-    const countryId = this.newCityCountryId();
-    const lat = this.newCityLat();
-    const lng = this.newCityLng();
-    if (!name || !countryId || lat === null || lng === null) return;
-
-    this.savingCity.set(true);
-    this.citiesService
-      .createCity({ name, lat, lng, country_id: countryId })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (response) => {
-          if (response.id == null) {
-            this.savingCity.set(false);
-            this.snackBar.open('Missing city ID', 'Close', { duration: 3000 });
-            return;
-          }
-          const countryName = this.countries().find((c) => c.id === countryId)?.name || '';
-          const newCity: City = {
-            id: response.id,
-            name,
-            lat,
-            lng,
-            country_id: countryId,
-            country_name: countryName,
-          };
-          this.cities.update((c) => [...c, newCity].sort((a, b) => a.name.localeCompare(b.name)));
-          // Set the city name on the form field
-          if (this.planItemForm) {
-            this.planItemForm().get(fieldKey)?.setValue(name);
-          }
-          this.snackBar.open(`City "${name}" added`, 'Close', { duration: 3000 });
-          this.addingNewCityFor.set(null);
-          this.newCityName.set('');
-          this.newCityCountryId.set(null);
-          this.newCityLat.set(null);
-          this.newCityLng.set(null);
-          this.savingCity.set(false);
-        },
-        error: (err) => {
-          this.snackBar.open(err?.error?.error || 'Failed to create city', 'Close', {
-            duration: 5000,
-            panelClass: 'error-snackbar',
-          });
-          this.savingCity.set(false);
-        },
-      });
-  }
-
-  lookupCountryCoords(): void {
-    const name = this.newCountryName().trim();
-    if (!name) {
-      this.snackBar.open('Please enter a country name first', 'Close', { duration: 3000 });
-      return;
-    }
-    this.geocodingCountry.set(true);
-    this.geocodeService
-      .forwardGeocode({ country: name })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (result) => {
-          this.newCountryLat.set(result.lat);
-          this.newCountryLng.set(result.lng);
-          this.geocodingCountry.set(false);
-        },
-        error: () => {
-          this.snackBar.open('Could not find coordinates for this country', 'Close', {
-            duration: 4000,
-            panelClass: 'error-snackbar',
-          });
-          this.geocodingCountry.set(false);
-        },
-      });
-  }
-
-  lookupCityCoords(): void {
-    const name = this.newCityName().trim();
-    if (!name) {
-      this.snackBar.open('Please enter a city name first', 'Close', { duration: 3000 });
-      return;
-    }
-    const countryId = this.newCityCountryId();
-    const country = countryId ? this.countries().find((c) => c.id === countryId) : null;
-
-    this.geocodingCity.set(true);
-    const request = country ? { city: name, country: country.name } : { place: name };
-    this.geocodeService
-      .forwardGeocode(request)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (result) => {
-          this.newCityLat.set(result.lat);
-          this.newCityLng.set(result.lng);
-          this.geocodingCity.set(false);
-        },
-        error: () => {
-          this.snackBar.open('Could not find coordinates for this city', 'Close', {
-            duration: 4000,
-            panelClass: 'error-snackbar',
-          });
-          this.geocodingCity.set(false);
-        },
-      });
-  }
-
-  filterCities(value: string): City[] {
-    if (!value) return this.cities();
-    const filter = value.toLowerCase();
-    return this.cities().filter((c) => c.name.toLowerCase().includes(filter));
-  }
-
   // ── Country combobox ──
 
   /** Tracks the typed text for each country autocomplete field */
@@ -494,12 +279,50 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
     this.countryInputValues.update((v) => ({ ...v, [fieldKey]: '' }));
   }
 
-  /** When a city is selected from autocomplete, auto-fill the paired country field */
-  onCitySelected(cityName: string, countryFieldKey: string): void {
-    const city = this.cities().find((c) => c.name === cityName);
-    if (city?.country_id && this.planItemForm) {
-      this.planItemForm().get(countryFieldKey)?.setValue(city.country_id);
-    }
+  // ── City type-ahead ──
+
+  pickedCity(form: FormGroup, field: string): PlanCity | undefined {
+    return form.get('cities')?.value?.[field];
+  }
+
+  /** The state of the city in a field, to show it */
+  cityState(form: FormGroup, field: string, countryField?: string): string {
+    const city = this.pickedCity(form, field);
+    if (city) return city.state ?? '';
+    // Older items have only a name and a country. Name the state if one city fits.
+    const name = form.get(field)?.value?.trim().toLowerCase();
+    const countryId = countryField && form.get(countryField)?.value;
+    if (!name || !countryId) return '';
+    const known = this.cities().filter(
+      (c) => c.country_id === countryId && c.name.toLowerCase() === name
+    );
+    return known.length === 1 ? (known[0].state_name ?? '') : '';
+  }
+
+  /** The country of the city in a field, to show it */
+  cityCountry(form: FormGroup, field: string, countryField?: string): string {
+    const known = countryField && this.getCountryName(form.get(countryField)?.value);
+    return known || this.pickedCity(form, field)?.country || '';
+  }
+
+  /** Keeps the picked city in the plan item. A new city is added when the trip is saved. */
+  onCityPicked(form: FormGroup, field: string, city: PickedCity, countryField?: string): void {
+    const { city_id, place_id, state, country, country_id } = city;
+    this.setPickedCity(form, field, { city_id, place_id, state, country });
+    if (countryField) form.get(countryField)?.setValue(country_id);
+  }
+
+  /** The city was removed or its name changed, so its state and country no longer apply. */
+  onCityCleared(form: FormGroup, field: string, countryField?: string): void {
+    this.setPickedCity(form, field, undefined);
+    if (countryField) form.get(countryField)?.setValue(null);
+  }
+
+  private setPickedCity(form: FormGroup, field: string, city: PlanCity | undefined): void {
+    const cities: Record<string, PlanCity> = { ...form.get('cities')?.value };
+    if (city) cities[field] = city;
+    else delete cities[field];
+    form.get('cities')?.setValue(cities);
   }
 
   private loadTrip(id: number): void {
@@ -722,6 +545,7 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
     const base = {
       startDate: [startDate, [Validators.required]],
       endDate: [endDate, [Validators.required]],
+      cities: [existing?.cities ?? {}],
     };
 
     switch (type) {
@@ -730,9 +554,9 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
         return this.fb.group({
           ...base,
           from: [f?.from || '', Validators.required],
-          fromCountryId: [f?.fromCountryId || null, Validators.required],
+          fromCountryId: [f?.fromCountryId || null],
           to: [f?.to || '', Validators.required],
-          toCountryId: [f?.toCountryId || null, Validators.required],
+          toCountryId: [f?.toCountryId || null],
         });
       }
       case 'attraction': {
@@ -751,7 +575,7 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
           ...base,
           name: [ac?.name || '', Validators.required],
           city: [ac?.city || '', Validators.required],
-          countryId: [ac?.countryId || null, Validators.required],
+          countryId: [ac?.countryId || null],
         });
       }
       case 'car_rental': {
@@ -768,9 +592,9 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
         return this.fb.group({
           ...base,
           from: [fe?.from || '', Validators.required],
-          countryIdFrom: [fe?.countryIdFrom || null, Validators.required],
+          countryIdFrom: [fe?.countryIdFrom || null],
           to: [fe?.to || '', Validators.required],
-          countryIdTo: [fe?.countryIdTo || null, Validators.required],
+          countryIdTo: [fe?.countryIdTo || null],
         });
       }
       case 'train': {
@@ -778,9 +602,9 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
         return this.fb.group({
           ...base,
           from: [tr?.from || '', Validators.required],
-          countryIdFrom: [tr?.countryIdFrom || null, Validators.required],
+          countryIdFrom: [tr?.countryIdFrom || null],
           to: [tr?.to || '', Validators.required],
-          countryIdTo: [tr?.countryIdTo || null, Validators.required],
+          countryIdTo: [tr?.countryIdTo || null],
         });
       }
     }
@@ -794,6 +618,7 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
   ): AnyPlanItem {
     const startDate = this.formatDateValue(raw['startDate'] as Date | null);
     const endDate = this.formatDateValue(raw['endDate'] as Date | null);
+    const cities = raw['cities'] as Record<string, PlanCity>;
 
     switch (type) {
       case 'flight':
@@ -803,10 +628,11 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
           type,
           startDate,
           endDate,
+          cities,
           from: raw['from'] as string,
-          fromCountryId: raw['fromCountryId'] as number,
+          fromCountryId: raw['fromCountryId'] as number | null,
           to: raw['to'] as string,
-          toCountryId: raw['toCountryId'] as number,
+          toCountryId: raw['toCountryId'] as number | null,
         };
       case 'attraction':
         return {
@@ -827,9 +653,10 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
           type,
           startDate,
           endDate,
+          cities,
           name: raw['name'] as string,
           city: raw['city'] as string,
-          countryId: raw['countryId'] as number,
+          countryId: raw['countryId'] as number | null,
         };
       case 'car_rental':
         return {
@@ -838,6 +665,7 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
           type,
           startDate,
           endDate,
+          cities,
           company: raw['company'] as string,
           pickupLocation: raw['pickupLocation'] as string,
           dropoffLocation: raw['dropoffLocation'] as string,
@@ -849,10 +677,11 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
           type,
           startDate,
           endDate,
+          cities,
           from: raw['from'] as string,
-          countryIdFrom: raw['countryIdFrom'] as number,
+          countryIdFrom: raw['countryIdFrom'] as number | null,
           to: raw['to'] as string,
-          countryIdTo: raw['countryIdTo'] as number,
+          countryIdTo: raw['countryIdTo'] as number | null,
         };
       case 'train':
         return {
@@ -861,10 +690,11 @@ export class TripEditComponent implements OnInit, HasUnsavedChanges {
           type,
           startDate,
           endDate,
+          cities,
           from: raw['from'] as string,
-          countryIdFrom: raw['countryIdFrom'] as number,
+          countryIdFrom: raw['countryIdFrom'] as number | null,
           to: raw['to'] as string,
-          countryIdTo: raw['countryIdTo'] as number,
+          countryIdTo: raw['countryIdTo'] as number | null,
         };
     }
   }

@@ -1,0 +1,49 @@
+<mat-form-field appearance="outline">
+  <mat-label>{{ label() }}</mat-label>
+  <input
+    #cityInput
+    matInput
+    [formControl]="control()"
+    [placeholder]="placeholder()"
+    autocomplete="off"
+    [matAutocomplete]="cityAuto"
+    (input)="onTyped(cityInput.value)"
+  />
+  @if (status() === 'loading') {
+    <mat-spinner matSuffix diameter="20" class="lookup-spinner"></mat-spinner>
+  } @else if (control().value) {
+    <button
+      matIconSuffix
+      mat-icon-button
+      type="button"
+      [attr.aria-label]="'Remove ' + label() + ' city'"
+      (click)="remove()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  }
+  <mat-autocomplete
+    #cityAuto="matAutocomplete"
+    [displayWith]="displayCity"
+    (optionSelected)="onSelected($event)"
+  >
+    @for (city of options(); track $index) {
+      <mat-option [value]="city">
+        {{ city.name }}
+        <span class="city-place">{{ place(city) }}</span>
+      </mat-option>
+    }
+  </mat-autocomplete>
+  <mat-hint aria-live="polite">
+    @if (note()) {
+      {{ note() }}
+    } @else if (status() === 'failed') {
+      City lookup is unavailable. Only cities already in Cities are suggested.
+    } @else if (status() === 'done' && options().length === 0) {
+      No matching cities.
+    }
+  </mat-hint>
+  @if (control().hasError('required')) {
+    <mat-error>Required</mat-error>
+  }
+</mat-form-field>

@@ -40,13 +40,6 @@
       flex: 1;
     }
   }
-
-  &.checkbox-row {
-    display: flex;
-    gap: 2rem;
-    margin-bottom: 1rem;
-    padding-top: 0.25rem;
-  }
 }
 
 .form-field {
@@ -88,7 +81,18 @@
   }
 }
 
+.lookup-spinner {
+  margin-right: 0.75rem;
+}
+
+.suggestion-kind {
+  display: block;
+  font-size: 0.8125rem;
+  color: #6b7280;
+}
+
 .wiki-field-with-action {
+  flex: 1;
   display: flex;
   align-items: flex-start;
   gap: 0.75rem;
@@ -99,7 +103,6 @@
 }
 
 .wiki-lookup-btn {
-  margin-top: 0.35rem;
   white-space: nowrap;
   height: 56px;
 

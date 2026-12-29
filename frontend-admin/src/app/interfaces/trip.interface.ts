@@ -1,5 +1,6 @@
 export type {
   Trip,
+  PlanCity,
   PlanItem,
   PlanFlight,
   PlanAttraction,

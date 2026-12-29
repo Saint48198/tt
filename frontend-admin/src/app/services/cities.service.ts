@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
+  AddSuggestedCityRequest,
   City,
   CityAlias,
   CityListResponse,
@@ -80,6 +81,13 @@ export class CitiesService {
    */
   createCity(city: CreateCityRequest): Observable<CityResponse> {
     return this.http.post<CityResponse>(this.apiUrl, city);
+  }
+
+  /**
+   * Create a city from a suggestion. The API fills in its details.
+   */
+  addSuggestedCity(request: AddSuggestedCityRequest): Observable<CityResponse> {
+    return this.http.post<CityResponse>(this.apiUrl, request);
   }
 
   /**

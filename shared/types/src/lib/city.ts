@@ -61,3 +61,10 @@ export interface CityResponse {
   message?: string;
   error?: string;
 }
+
+/** Adds a city exactly as the place lookup knows it. The only way for non-admins. */
+export interface AddSuggestedCityRequest {
+  /** The id of a CitySuggestion */
+  place_id: number;
+  last_visited?: string | null;
+}

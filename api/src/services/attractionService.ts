@@ -1,5 +1,14 @@
 import { db } from '../db';
-import { joinVisits, sortDirection, visitService } from './visitService';
+import { joinVisits, plainName, sortDirection, visitService } from './visitService';
+
+/** Thrown when an attraction that is being added already exists. */
+export class DuplicateAttractionError extends Error {
+  readonly code = 'DUPLICATE_ATTRACTION';
+  constructor(existing: { name: string; country_name: string }) {
+    super(`"${existing.name}" in ${existing.country_name} already exists.`);
+    this.name = 'DuplicateAttractionError';
+  }
+}
 
 interface AttractionType {
   id: number;
@@ -28,6 +37,7 @@ interface Attraction {
   lng: number;
   last_visited?: string;
   wiki_term?: string;
+  description?: string;
   country_id: number;
   country_name?: string;
   /**
@@ -71,6 +81,7 @@ interface CreateAttractionData {
   lng: number;
   last_visited?: string | null;
   wiki_term?: string;
+  description?: string;
 }
 
 interface UpdateAttractionData {
@@ -85,6 +96,7 @@ interface UpdateAttractionData {
   lng?: number;
   last_visited?: string | null;
   wiki_term?: string;
+  description?: string;
 }
 
 class AttractionService {
@@ -330,7 +342,7 @@ class AttractionService {
 
     const baseSelect = `
       SELECT attractions.id, attractions.name, attractions.country_id, attractions.lat, attractions.lng,
-             v.last_visited, attractions.wiki_term,
+             v.last_visited, attractions.wiki_term, attractions.description,
              attractions.created_date, attractions.updated_date, attractions.disabled_date,
              countries.name AS country_name
       FROM attractions
@@ -404,7 +416,7 @@ class AttractionService {
   ): Promise<Attraction | undefined> {
     const attraction = await db.get<Attraction>(
       `SELECT attractions.id, attractions.name,
-              attractions.lat, attractions.lng, v.last_visited, attractions.wiki_term,
+              attractions.lat, attractions.lng, v.last_visited, attractions.wiki_term, attractions.description,
               attractions.created_date, attractions.updated_date, attractions.disabled_date,
               countries.id as country_id, countries.name as country_name
        FROM attractions
@@ -425,13 +437,21 @@ class AttractionService {
     data: CreateAttractionData,
     userId: number
   ): Promise<{ id: number }> {
-    const { name, country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } =
-      data;
+    const { country_id, state_id, state_ids, type_ids, lat, lng, last_visited, wiki_term } = data;
+    const description = data.description?.trim() || null;
+    const name = data.name.trim();
+    // Prefer explicit state_ids; otherwise fall back to a single-item list
+    // built from the legacy state_id.
+    const stateIdsToStore =
+      state_ids && state_ids.length > 0 ? state_ids : state_id != null ? [state_id] : [];
+
+    const duplicate = await this.findDuplicate(name, country_id, stateIdsToStore, wiki_term);
+    if (duplicate) throw new DuplicateAttractionError(duplicate);
 
     const result = await db.run(
-      `INSERT INTO attractions (name, country_id, lat, lng, wiki_term)
-       VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-      [name, country_id, lat, lng, wiki_term]
+      `INSERT INTO attractions (name, country_id, lat, lng, wiki_term, description)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [name, country_id, lat, lng, wiki_term, description]
     );
     const attractionId = result.rows[0].id;
     await visitService.setVisit(userId, 'attraction', attractionId, last_visited);
@@ -440,13 +460,38 @@ class AttractionService {
       await this.setTypes(attractionId, type_ids);
     }
 
-    // Sync join table. Prefer explicit state_ids; otherwise fall back to
-    // a single-item list built from the legacy state_id.
-    const stateIdsToStore =
-      state_ids && state_ids.length > 0 ? state_ids : state_id != null ? [state_id] : [];
     await this.setStates(attractionId, stateIdsToStore);
 
     return { id: attractionId };
+  }
+
+  /**
+   * Find an attraction in the same country with the same Wikipedia article, or
+   * with the same name. The same name in two different states is allowed.
+   */
+  private async findDuplicate(
+    name: string,
+    countryId: number,
+    stateIds: number[],
+    wikiTerm?: string
+  ): Promise<{ name: string; country_name: string } | undefined> {
+    const article = (value: string) => `LOWER(TRIM(REPLACE(${value}, '_', ' ')))`;
+    return db.get<{ name: string; country_name: string }>(
+      `SELECT a.name, co.name AS country_name
+         FROM attractions a
+         JOIN countries co ON co.id = a.country_id
+        WHERE a.disabled_date IS NULL
+          AND a.country_id = $1
+          AND ((${article('$4::text')} <> '' AND ${article('a.wiki_term')} = ${article('$4::text')})
+               OR (${plainName('a.name')} = ${plainName('$2::text')}
+                   AND (CARDINALITY($3::int[]) = 0
+                        OR NOT EXISTS (SELECT 1 FROM attraction_state_assignments s
+                                        WHERE s.attraction_id = a.id)
+                        OR EXISTS (SELECT 1 FROM attraction_state_assignments s
+                                    WHERE s.attraction_id = a.id AND s.state_id = ANY($3::int[])))))
+        LIMIT 1`,
+      [countryId, name, stateIds, wikiTerm ?? '']
+    );
   }
 
   public async updateAttraction(
@@ -459,8 +504,20 @@ class AttractionService {
 
     const result = await db.run(
       `UPDATE attractions SET name=$1, country_id=$2,
-       lat=$3, lng=$4, wiki_term=$5, updated_date=NOW() WHERE id=$6`,
-      [name, country_id, lat, lng, wiki_term, id]
+       lat=$3, lng=$4, wiki_term=$5,
+       -- A caller that does not send a description leaves it as it is.
+       description=CASE WHEN $7::boolean THEN $8 ELSE description END,
+       updated_date=NOW() WHERE id=$6`,
+      [
+        name,
+        country_id,
+        lat,
+        lng,
+        wiki_term,
+        id,
+        data.description !== undefined,
+        data.description?.trim() || null,
+      ]
     );
     if (result.rowCount > 0)
       await visitService.setVisit(userId, 'attraction', Number(id), last_visited);

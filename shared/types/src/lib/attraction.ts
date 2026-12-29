@@ -23,6 +23,8 @@ export interface Attraction {
   lat: number;
   lng: number;
   wiki_term?: string;
+  /** Short description, such as "tower in Paris, France" */
+  description?: string;
   country_name?: string;
   country_id?: number;
   /** @deprecated Prefer `states[]`. Populated from the first entry of `states[]`. */
@@ -71,6 +73,8 @@ export interface CreateAttractionRequest {
   /** The date of the signed-in user. Null removes it. */
   last_visited?: string | null;
   wiki_term?: string;
+  /** Short description, such as "tower in Paris, France" */
+  description?: string;
 }
 
 export interface UpdateAttractionRequest extends CreateAttractionRequest {
@@ -80,4 +84,11 @@ export interface UpdateAttractionRequest extends CreateAttractionRequest {
 export interface AttractionResponse {
   message: string;
   id?: number;
+}
+
+/** Adds an attraction exactly as the lookup knows it. The only way for non-admins. */
+export interface AddSuggestedAttractionRequest {
+  /** The id of an AttractionSuggestion */
+  place_id: string;
+  last_visited?: string | null;
 }

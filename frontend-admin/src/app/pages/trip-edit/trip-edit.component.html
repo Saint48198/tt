@@ -152,305 +152,12 @@
                   <mat-icon>{{ getPlanItemIcon(item.type) }}</mat-icon>
                   <h3>Edit {{ getPlanItemLabel(item.type) }}</h3>
                 </div>
-                <div class="plan-item-form" [formGroup]="planItemForm()">
-                  <!-- Dates -->
-                  <div class="form-row two-col">
-                    <mat-form-field appearance="outline" class="form-field">
-                      <mat-label>Start Date</mat-label>
-                      <input matInput [matDatepicker]="editStart" formControlName="startDate" />
-                      <mat-datepicker-toggle
-                        matIconSuffix
-                        [for]="editStart"
-                      ></mat-datepicker-toggle>
-                      <mat-datepicker #editStart></mat-datepicker>
-                    </mat-form-field>
-                    <mat-form-field appearance="outline" class="form-field">
-                      <mat-label>End Date</mat-label>
-                      <input matInput [matDatepicker]="editEnd" formControlName="endDate" />
-                      <mat-datepicker-toggle matIconSuffix [for]="editEnd"></mat-datepicker-toggle>
-                      <mat-datepicker #editEnd></mat-datepicker>
-                    </mat-form-field>
-                  </div>
-
-                  @switch (item.type) {
-                    @case ('flight') {
-                      <div class="form-row two-col">
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>From</mat-label>
-                          <input
-                            matInput
-                            formControlName="from"
-                            placeholder="Departure city/airport"
-                          />
-                        </mat-form-field>
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>From Country</mat-label>
-                          <input
-                            matInput
-                            [value]="displayCountryFn(planItemForm().get('fromCountryId')?.value)"
-                            (input)="onCountryInput($any($event.target).value, 'fromCountryId')"
-                            [matAutocomplete]="editFromCountryAc"
-                            placeholder="Type to search..."
-                          />
-                          <mat-autocomplete
-                            #editFromCountryAc="matAutocomplete"
-                            (optionSelected)="
-                              onCountrySelected($event.option.value, 'fromCountryId')
-                            "
-                          >
-                            @for (
-                              country of filterCountries(
-                                countryInputValues()['fromCountryId'] ?? ''
-                              );
-                              track country.id
-                            ) {
-                              <mat-option [value]="country.id">{{ country.name }}</mat-option>
-                            }
-                          </mat-autocomplete>
-                        </mat-form-field>
-                      </div>
-                      <div class="form-row two-col">
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>To</mat-label>
-                          <input matInput formControlName="to" placeholder="Arrival city/airport" />
-                        </mat-form-field>
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>To Country</mat-label>
-                          <input
-                            matInput
-                            [value]="displayCountryFn(planItemForm().get('toCountryId')?.value)"
-                            (input)="onCountryInput($any($event.target).value, 'toCountryId')"
-                            [matAutocomplete]="editToCountryAc"
-                            placeholder="Type to search..."
-                          />
-                          <mat-autocomplete
-                            #editToCountryAc="matAutocomplete"
-                            (optionSelected)="onCountrySelected($event.option.value, 'toCountryId')"
-                          >
-                            @for (
-                              country of filterCountries(countryInputValues()['toCountryId'] ?? '');
-                              track country.id
-                            ) {
-                              <mat-option [value]="country.id">{{ country.name }}</mat-option>
-                            }
-                          </mat-autocomplete>
-                        </mat-form-field>
-                      </div>
-                    }
-                    @case ('attraction') {
-                      <div class="form-row two-col">
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>Attraction Name</mat-label>
-                          <input matInput formControlName="attractionName" />
-                        </mat-form-field>
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>Country</mat-label>
-                          <input
-                            matInput
-                            [value]="displayCountryFn(planItemForm().get('countryId')?.value)"
-                            (input)="onCountryInput($any($event.target).value, 'countryId')"
-                            [matAutocomplete]="editAttrCountryAc"
-                            placeholder="Type to search..."
-                          />
-                          <mat-autocomplete
-                            #editAttrCountryAc="matAutocomplete"
-                            (optionSelected)="onCountrySelected($event.option.value, 'countryId')"
-                          >
-                            @for (
-                              country of filterCountries(countryInputValues()['countryId'] ?? '');
-                              track country.id
-                            ) {
-                              <mat-option [value]="country.id">{{ country.name }}</mat-option>
-                            }
-                          </mat-autocomplete>
-                        </mat-form-field>
-                      </div>
-                      <div class="form-row">
-                        <mat-form-field appearance="outline" class="form-field full-width">
-                          <mat-label>Type</mat-label>
-                          <mat-select formControlName="typeOfAttraction">
-                            <mat-option value="UNESCO">UNESCO</mat-option>
-                            <mat-option value="National Park">National Park</mat-option>
-                            <mat-option value="Other">Other</mat-option>
-                          </mat-select>
-                        </mat-form-field>
-                      </div>
-                    }
-                    @case ('accommodation') {
-                      <div class="form-row two-col">
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>Hotel / Accommodation Name</mat-label>
-                          <input matInput formControlName="name" />
-                        </mat-form-field>
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>City</mat-label>
-                          <input matInput formControlName="city" />
-                        </mat-form-field>
-                      </div>
-                      <div class="form-row">
-                        <mat-form-field appearance="outline" class="form-field full-width">
-                          <mat-label>Country</mat-label>
-                          <input
-                            matInput
-                            [value]="displayCountryFn(planItemForm().get('countryId')?.value)"
-                            (input)="onCountryInput($any($event.target).value, 'countryId')"
-                            [matAutocomplete]="editAccomCountryAc"
-                            placeholder="Type to search..."
-                          />
-                          <mat-autocomplete
-                            #editAccomCountryAc="matAutocomplete"
-                            (optionSelected)="onCountrySelected($event.option.value, 'countryId')"
-                          >
-                            @for (
-                              country of filterCountries(countryInputValues()['countryId'] ?? '');
-                              track country.id
-                            ) {
-                              <mat-option [value]="country.id">{{ country.name }}</mat-option>
-                            }
-                          </mat-autocomplete>
-                        </mat-form-field>
-                      </div>
-                    }
-                    @case ('car_rental') {
-                      <div class="form-row">
-                        <mat-form-field appearance="outline" class="form-field full-width">
-                          <mat-label>Rental Company</mat-label>
-                          <input matInput formControlName="company" />
-                        </mat-form-field>
-                      </div>
-                      <div class="form-row two-col">
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>Pickup Location</mat-label>
-                          <input matInput formControlName="pickupLocation" />
-                        </mat-form-field>
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>Dropoff Location</mat-label>
-                          <input matInput formControlName="dropoffLocation" />
-                        </mat-form-field>
-                      </div>
-                    }
-                    @case ('ferry') {
-                      <div class="form-row two-col">
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>From</mat-label>
-                          <input matInput formControlName="from" placeholder="Departure port" />
-                        </mat-form-field>
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>From Country</mat-label>
-                          <input
-                            matInput
-                            [value]="displayCountryFn(planItemForm().get('countryIdFrom')?.value)"
-                            (input)="onCountryInput($any($event.target).value, 'countryIdFrom')"
-                            [matAutocomplete]="editFerryFromCountryAc"
-                            placeholder="Type to search..."
-                          />
-                          <mat-autocomplete
-                            #editFerryFromCountryAc="matAutocomplete"
-                            (optionSelected)="
-                              onCountrySelected($event.option.value, 'countryIdFrom')
-                            "
-                          >
-                            @for (
-                              country of filterCountries(
-                                countryInputValues()['countryIdFrom'] ?? ''
-                              );
-                              track country.id
-                            ) {
-                              <mat-option [value]="country.id">{{ country.name }}</mat-option>
-                            }
-                          </mat-autocomplete>
-                        </mat-form-field>
-                      </div>
-                      <div class="form-row two-col">
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>To</mat-label>
-                          <input matInput formControlName="to" placeholder="Arrival port" />
-                        </mat-form-field>
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>To Country</mat-label>
-                          <input
-                            matInput
-                            [value]="displayCountryFn(planItemForm().get('countryIdTo')?.value)"
-                            (input)="onCountryInput($any($event.target).value, 'countryIdTo')"
-                            [matAutocomplete]="editFerryToCountryAc"
-                            placeholder="Type to search..."
-                          />
-                          <mat-autocomplete
-                            #editFerryToCountryAc="matAutocomplete"
-                            (optionSelected)="onCountrySelected($event.option.value, 'countryIdTo')"
-                          >
-                            @for (
-                              country of filterCountries(countryInputValues()['countryIdTo'] ?? '');
-                              track country.id
-                            ) {
-                              <mat-option [value]="country.id">{{ country.name }}</mat-option>
-                            }
-                          </mat-autocomplete>
-                        </mat-form-field>
-                      </div>
-                    }
-                    @case ('train') {
-                      <div class="form-row two-col">
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>From</mat-label>
-                          <input matInput formControlName="from" placeholder="Departure station" />
-                        </mat-form-field>
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>From Country</mat-label>
-                          <input
-                            matInput
-                            [value]="displayCountryFn(planItemForm().get('countryIdFrom')?.value)"
-                            (input)="onCountryInput($any($event.target).value, 'countryIdFrom')"
-                            [matAutocomplete]="editTrainFromCountryAc"
-                            placeholder="Type to search..."
-                          />
-                          <mat-autocomplete
-                            #editTrainFromCountryAc="matAutocomplete"
-                            (optionSelected)="
-                              onCountrySelected($event.option.value, 'countryIdFrom')
-                            "
-                          >
-                            @for (
-                              country of filterCountries(
-                                countryInputValues()['countryIdFrom'] ?? ''
-                              );
-                              track country.id
-                            ) {
-                              <mat-option [value]="country.id">{{ country.name }}</mat-option>
-                            }
-                          </mat-autocomplete>
-                        </mat-form-field>
-                      </div>
-                      <div class="form-row two-col">
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>To</mat-label>
-                          <input matInput formControlName="to" placeholder="Arrival station" />
-                        </mat-form-field>
-                        <mat-form-field appearance="outline" class="form-field">
-                          <mat-label>To Country</mat-label>
-                          <input
-                            matInput
-                            [value]="displayCountryFn(planItemForm().get('countryIdTo')?.value)"
-                            (input)="onCountryInput($any($event.target).value, 'countryIdTo')"
-                            [matAutocomplete]="editTrainToCountryAc"
-                            placeholder="Type to search..."
-                          />
-                          <mat-autocomplete
-                            #editTrainToCountryAc="matAutocomplete"
-                            (optionSelected)="onCountrySelected($event.option.value, 'countryIdTo')"
-                          >
-                            @for (
-                              country of filterCountries(countryInputValues()['countryIdTo'] ?? '');
-                              track country.id
-                            ) {
-                              <mat-option [value]="country.id">{{ country.name }}</mat-option>
-                            }
-                          </mat-autocomplete>
-                        </mat-form-field>
-                      </div>
-                    }
-                  }
-                </div>
+                <ng-container
+                  *ngTemplateOutlet="
+                    planItemFormTpl;
+                    context: { $implicit: item.type, form: planItemForm() }
+                  "
+                ></ng-container>
                 <div class="plan-item-form-actions">
                   <button mat-stroked-button (click)="cancelEditPlanItem()">Cancel</button>
                   <button mat-raised-button color="primary" (click)="confirmEditPlanItem(item.id)">
@@ -546,143 +253,34 @@
 
     <!-- Flight fields -->
     @if (type === 'flight') {
-      <div class="form-row two-col">
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>From</mat-label>
-            <input
-              matInput
-              formControlName="from"
-              placeholder="Departure city/airport"
-              [matAutocomplete]="fromCityAc"
-            />
-            <mat-autocomplete
-              #fromCityAc="matAutocomplete"
-              (optionSelected)="onCitySelected($event.option.value, 'fromCountryId')"
-            >
-              @for (city of filterCities(form.get('from')?.value); track city.id) {
-                <mat-option [value]="city.name"
-                  >{{ city.name }}
-                  <span class="option-hint">{{ city.country_name }}</span></mat-option
-                >
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCityFor() !== 'from') {
-            <button mat-button class="add-new-link" (click)="startAddCity('from')">
-              <mat-icon>add</mat-icon> Add new city
-            </button>
+      <ng-container
+        *ngTemplateOutlet="
+          cityRowTpl;
+          context: {
+            form,
+            city: 'from',
+            country: 'fromCountryId',
+            label: 'From',
+            stateLabel: 'From State',
+            countryLabel: 'From Country',
+            placeholder: 'Departure city',
           }
-        </div>
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>From Country</mat-label>
-            <input
-              matInput
-              [value]="displayCountryFn(form.get('fromCountryId')?.value)"
-              (input)="onCountryInput($any($event.target).value, 'fromCountryId')"
-              [matAutocomplete]="fromCountryAc"
-              placeholder="Type to search countries..."
-            />
-            <mat-icon matSuffix>arrow_drop_down</mat-icon>
-            <mat-autocomplete
-              #fromCountryAc="matAutocomplete"
-              (optionSelected)="onCountrySelected($event.option.value, 'fromCountryId')"
-            >
-              @for (
-                country of filterCountries(countryInputValues()['fromCountryId'] ?? '');
-                track country.id
-              ) {
-                <mat-option [value]="country.id">{{ country.name }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCountryFor() !== 'fromCountryId') {
-            <button mat-button class="add-new-link" (click)="startAddCountry('fromCountryId')">
-              <mat-icon>add</mat-icon> Add new country
-            </button>
+        "
+      ></ng-container>
+      <ng-container
+        *ngTemplateOutlet="
+          cityRowTpl;
+          context: {
+            form,
+            city: 'to',
+            country: 'toCountryId',
+            label: 'To',
+            stateLabel: 'To State',
+            countryLabel: 'To Country',
+            placeholder: 'Arrival city',
           }
-        </div>
-      </div>
-
-      <!-- Inline add new city for "from" -->
-      @if (addingNewCityFor() === 'from') {
-        <ng-container *ngTemplateOutlet="addCityTpl; context: { $implicit: 'from' }"></ng-container>
-      }
-      <!-- Inline add new country for "fromCountryId" -->
-      @if (addingNewCountryFor() === 'fromCountryId') {
-        <ng-container
-          *ngTemplateOutlet="addCountryTpl; context: { $implicit: 'fromCountryId' }"
-        ></ng-container>
-      }
-
-      <div class="form-row two-col">
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>To</mat-label>
-            <input
-              matInput
-              formControlName="to"
-              placeholder="Arrival city/airport"
-              [matAutocomplete]="toCityAc"
-            />
-            <mat-autocomplete
-              #toCityAc="matAutocomplete"
-              (optionSelected)="onCitySelected($event.option.value, 'toCountryId')"
-            >
-              @for (city of filterCities(form.get('to')?.value); track city.id) {
-                <mat-option [value]="city.name"
-                  >{{ city.name }}
-                  <span class="option-hint">{{ city.country_name }}</span></mat-option
-                >
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCityFor() !== 'to') {
-            <button mat-button class="add-new-link" (click)="startAddCity('to')">
-              <mat-icon>add</mat-icon> Add new city
-            </button>
-          }
-        </div>
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>To Country</mat-label>
-            <input
-              matInput
-              [value]="displayCountryFn(form.get('toCountryId')?.value)"
-              (input)="onCountryInput($any($event.target).value, 'toCountryId')"
-              [matAutocomplete]="toCountryAc"
-              placeholder="Type to search countries..."
-            />
-            <mat-icon matSuffix>arrow_drop_down</mat-icon>
-            <mat-autocomplete
-              #toCountryAc="matAutocomplete"
-              (optionSelected)="onCountrySelected($event.option.value, 'toCountryId')"
-            >
-              @for (
-                country of filterCountries(countryInputValues()['toCountryId'] ?? '');
-                track country.id
-              ) {
-                <mat-option [value]="country.id">{{ country.name }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCountryFor() !== 'toCountryId') {
-            <button mat-button class="add-new-link" (click)="startAddCountry('toCountryId')">
-              <mat-icon>add</mat-icon> Add new country
-            </button>
-          }
-        </div>
-      </div>
-
-      @if (addingNewCityFor() === 'to') {
-        <ng-container *ngTemplateOutlet="addCityTpl; context: { $implicit: 'to' }"></ng-container>
-      }
-      @if (addingNewCountryFor() === 'toCountryId') {
-        <ng-container
-          *ngTemplateOutlet="addCountryTpl; context: { $implicit: 'toCountryId' }"
-        ></ng-container>
-      }
+        "
+      ></ng-container>
     }
 
     <!-- Attraction fields -->
@@ -692,41 +290,10 @@
           <mat-label>Attraction Name</mat-label>
           <input matInput formControlName="attractionName" placeholder="Name of attraction" />
         </mat-form-field>
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>Country</mat-label>
-            <input
-              matInput
-              [value]="displayCountryFn(form.get('countryId')?.value)"
-              (input)="onCountryInput($any($event.target).value, 'countryId')"
-              [matAutocomplete]="attrCountryAc"
-              placeholder="Type to search countries..."
-            />
-            <mat-icon matSuffix>arrow_drop_down</mat-icon>
-            <mat-autocomplete
-              #attrCountryAc="matAutocomplete"
-              (optionSelected)="onCountrySelected($event.option.value, 'countryId')"
-            >
-              @for (
-                country of filterCountries(countryInputValues()['countryId'] ?? '');
-                track country.id
-              ) {
-                <mat-option [value]="country.id">{{ country.name }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCountryFor() !== 'countryId') {
-            <button mat-button class="add-new-link" (click)="startAddCountry('countryId')">
-              <mat-icon>add</mat-icon> Add new country
-            </button>
-          }
-        </div>
-      </div>
-      @if (addingNewCountryFor() === 'countryId') {
         <ng-container
-          *ngTemplateOutlet="addCountryTpl; context: { $implicit: 'countryId' }"
+          *ngTemplateOutlet="countryFieldTpl; context: { form, key: 'countryId', label: 'Country' }"
         ></ng-container>
-      }
+      </div>
       <div class="form-row">
         <mat-form-field appearance="outline" class="form-field full-width">
           <mat-label>Type</mat-label>
@@ -741,78 +308,26 @@
 
     <!-- Accommodation fields -->
     @if (type === 'accommodation') {
-      <div class="form-row two-col">
-        <mat-form-field appearance="outline" class="form-field">
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-field full-width">
           <mat-label>Hotel / Accommodation Name</mat-label>
           <input matInput formControlName="name" placeholder="Name" />
         </mat-form-field>
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>City</mat-label>
-            <input
-              matInput
-              formControlName="city"
-              placeholder="City"
-              [matAutocomplete]="accomCityAc"
-            />
-            <mat-autocomplete
-              #accomCityAc="matAutocomplete"
-              (optionSelected)="onCitySelected($event.option.value, 'countryId')"
-            >
-              @for (city of filterCities(form.get('city')?.value); track city.id) {
-                <mat-option [value]="city.name"
-                  >{{ city.name }}
-                  <span class="option-hint">{{ city.country_name }}</span></mat-option
-                >
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCityFor() !== 'city') {
-            <button mat-button class="add-new-link" (click)="startAddCity('city')">
-              <mat-icon>add</mat-icon> Add new city
-            </button>
-          }
-        </div>
       </div>
-      @if (addingNewCityFor() === 'city') {
-        <ng-container *ngTemplateOutlet="addCityTpl; context: { $implicit: 'city' }"></ng-container>
-      }
-      <div class="form-row">
-        <div class="form-field full-width">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>Country</mat-label>
-            <input
-              matInput
-              [value]="displayCountryFn(form.get('countryId')?.value)"
-              (input)="onCountryInput($any($event.target).value, 'countryId')"
-              [matAutocomplete]="accomCountryAc"
-              placeholder="Type to search countries..."
-            />
-            <mat-icon matSuffix>arrow_drop_down</mat-icon>
-            <mat-autocomplete
-              #accomCountryAc="matAutocomplete"
-              (optionSelected)="onCountrySelected($event.option.value, 'countryId')"
-            >
-              @for (
-                country of filterCountries(countryInputValues()['countryId'] ?? '');
-                track country.id
-              ) {
-                <mat-option [value]="country.id">{{ country.name }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCountryFor() !== 'countryId') {
-            <button mat-button class="add-new-link" (click)="startAddCountry('countryId')">
-              <mat-icon>add</mat-icon> Add new country
-            </button>
+      <ng-container
+        *ngTemplateOutlet="
+          cityRowTpl;
+          context: {
+            form,
+            city: 'city',
+            country: 'countryId',
+            label: 'City',
+            stateLabel: 'State',
+            countryLabel: 'Country',
+            placeholder: 'City',
           }
-        </div>
-      </div>
-      @if (addingNewCountryFor() === 'countryId') {
-        <ng-container
-          *ngTemplateOutlet="addCountryTpl; context: { $implicit: 'countryId' }"
-        ></ng-container>
-      }
+        "
+      ></ng-container>
     }
 
     <!-- Car Rental fields -->
@@ -823,492 +338,167 @@
           <input matInput formControlName="company" placeholder="Company name" />
         </mat-form-field>
       </div>
-      <div class="form-row two-col">
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>Pickup Location</mat-label>
-            <input
-              matInput
-              formControlName="pickupLocation"
-              placeholder="Pickup"
-              [matAutocomplete]="pickupAc"
-            />
-            <mat-autocomplete #pickupAc="matAutocomplete">
-              @for (city of filterCities(form.get('pickupLocation')?.value); track city.id) {
-                <mat-option [value]="city.name"
-                  >{{ city.name }}
-                  <span class="option-hint">{{ city.country_name }}</span></mat-option
-                >
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCityFor() !== 'pickupLocation') {
-            <button mat-button class="add-new-link" (click)="startAddCity('pickupLocation')">
-              <mat-icon>add</mat-icon> Add new city
-            </button>
+      <ng-container
+        *ngTemplateOutlet="
+          cityRowTpl;
+          context: {
+            form,
+            city: 'pickupLocation',
+            label: 'Pickup Location',
+            stateLabel: 'Pickup State',
+            countryLabel: 'Pickup Country',
+            placeholder: 'Pickup',
           }
-        </div>
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>Dropoff Location</mat-label>
-            <input
-              matInput
-              formControlName="dropoffLocation"
-              placeholder="Dropoff"
-              [matAutocomplete]="dropoffAc"
-            />
-            <mat-autocomplete #dropoffAc="matAutocomplete">
-              @for (city of filterCities(form.get('dropoffLocation')?.value); track city.id) {
-                <mat-option [value]="city.name"
-                  >{{ city.name }}
-                  <span class="option-hint">{{ city.country_name }}</span></mat-option
-                >
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCityFor() !== 'dropoffLocation') {
-            <button mat-button class="add-new-link" (click)="startAddCity('dropoffLocation')">
-              <mat-icon>add</mat-icon> Add new city
-            </button>
+        "
+      ></ng-container>
+      <ng-container
+        *ngTemplateOutlet="
+          cityRowTpl;
+          context: {
+            form,
+            city: 'dropoffLocation',
+            label: 'Dropoff Location',
+            stateLabel: 'Dropoff State',
+            countryLabel: 'Dropoff Country',
+            placeholder: 'Dropoff',
           }
-        </div>
-      </div>
-      @if (addingNewCityFor() === 'pickupLocation') {
-        <ng-container
-          *ngTemplateOutlet="addCityTpl; context: { $implicit: 'pickupLocation' }"
-        ></ng-container>
-      }
-      @if (addingNewCityFor() === 'dropoffLocation') {
-        <ng-container
-          *ngTemplateOutlet="addCityTpl; context: { $implicit: 'dropoffLocation' }"
-        ></ng-container>
-      }
+        "
+      ></ng-container>
     }
 
     <!-- Ferry fields -->
     @if (type === 'ferry') {
-      <div class="form-row two-col">
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>From</mat-label>
-            <input
-              matInput
-              formControlName="from"
-              placeholder="Departure port"
-              [matAutocomplete]="ferryFromAc"
-            />
-            <mat-autocomplete
-              #ferryFromAc="matAutocomplete"
-              (optionSelected)="onCitySelected($event.option.value, 'countryIdFrom')"
-            >
-              @for (city of filterCities(form.get('from')?.value); track city.id) {
-                <mat-option [value]="city.name"
-                  >{{ city.name }}
-                  <span class="option-hint">{{ city.country_name }}</span></mat-option
-                >
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCityFor() !== 'from') {
-            <button mat-button class="add-new-link" (click)="startAddCity('from')">
-              <mat-icon>add</mat-icon> Add new city
-            </button>
+      <ng-container
+        *ngTemplateOutlet="
+          cityRowTpl;
+          context: {
+            form,
+            city: 'from',
+            country: 'countryIdFrom',
+            label: 'From',
+            stateLabel: 'From State',
+            countryLabel: 'From Country',
+            placeholder: 'Departure port',
           }
-        </div>
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>From Country</mat-label>
-            <input
-              matInput
-              [value]="displayCountryFn(form.get('countryIdFrom')?.value)"
-              (input)="onCountryInput($any($event.target).value, 'countryIdFrom')"
-              [matAutocomplete]="ferryFromCountryAc"
-              placeholder="Type to search countries..."
-            />
-            <mat-icon matSuffix>arrow_drop_down</mat-icon>
-            <mat-autocomplete
-              #ferryFromCountryAc="matAutocomplete"
-              (optionSelected)="onCountrySelected($event.option.value, 'countryIdFrom')"
-            >
-              @for (
-                country of filterCountries(countryInputValues()['countryIdFrom'] ?? '');
-                track country.id
-              ) {
-                <mat-option [value]="country.id">{{ country.name }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCountryFor() !== 'countryIdFrom') {
-            <button mat-button class="add-new-link" (click)="startAddCountry('countryIdFrom')">
-              <mat-icon>add</mat-icon> Add new country
-            </button>
+        "
+      ></ng-container>
+      <ng-container
+        *ngTemplateOutlet="
+          cityRowTpl;
+          context: {
+            form,
+            city: 'to',
+            country: 'countryIdTo',
+            label: 'To',
+            stateLabel: 'To State',
+            countryLabel: 'To Country',
+            placeholder: 'Arrival port',
           }
-        </div>
-      </div>
-      @if (addingNewCityFor() === 'from') {
-        <ng-container *ngTemplateOutlet="addCityTpl; context: { $implicit: 'from' }"></ng-container>
-      }
-      @if (addingNewCountryFor() === 'countryIdFrom') {
-        <ng-container
-          *ngTemplateOutlet="addCountryTpl; context: { $implicit: 'countryIdFrom' }"
-        ></ng-container>
-      }
-
-      <div class="form-row two-col">
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>To</mat-label>
-            <input
-              matInput
-              formControlName="to"
-              placeholder="Arrival port"
-              [matAutocomplete]="ferryToAc"
-            />
-            <mat-autocomplete
-              #ferryToAc="matAutocomplete"
-              (optionSelected)="onCitySelected($event.option.value, 'countryIdTo')"
-            >
-              @for (city of filterCities(form.get('to')?.value); track city.id) {
-                <mat-option [value]="city.name"
-                  >{{ city.name }}
-                  <span class="option-hint">{{ city.country_name }}</span></mat-option
-                >
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCityFor() !== 'to') {
-            <button mat-button class="add-new-link" (click)="startAddCity('to')">
-              <mat-icon>add</mat-icon> Add new city
-            </button>
-          }
-        </div>
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>To Country</mat-label>
-            <input
-              matInput
-              [value]="displayCountryFn(form.get('countryIdTo')?.value)"
-              (input)="onCountryInput($any($event.target).value, 'countryIdTo')"
-              [matAutocomplete]="ferryToCountryAc"
-              placeholder="Type to search countries..."
-            />
-            <mat-icon matSuffix>arrow_drop_down</mat-icon>
-            <mat-autocomplete
-              #ferryToCountryAc="matAutocomplete"
-              (optionSelected)="onCountrySelected($event.option.value, 'countryIdTo')"
-            >
-              @for (
-                country of filterCountries(countryInputValues()['countryIdTo'] ?? '');
-                track country.id
-              ) {
-                <mat-option [value]="country.id">{{ country.name }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCountryFor() !== 'countryIdTo') {
-            <button mat-button class="add-new-link" (click)="startAddCountry('countryIdTo')">
-              <mat-icon>add</mat-icon> Add new country
-            </button>
-          }
-        </div>
-      </div>
-      @if (addingNewCityFor() === 'to') {
-        <ng-container *ngTemplateOutlet="addCityTpl; context: { $implicit: 'to' }"></ng-container>
-      }
-      @if (addingNewCountryFor() === 'countryIdTo') {
-        <ng-container
-          *ngTemplateOutlet="addCountryTpl; context: { $implicit: 'countryIdTo' }"
-        ></ng-container>
-      }
+        "
+      ></ng-container>
     }
 
     <!-- Train fields -->
     @if (type === 'train') {
-      <div class="form-row two-col">
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>From</mat-label>
-            <input
-              matInput
-              formControlName="from"
-              placeholder="Departure station"
-              [matAutocomplete]="trainFromAc"
-            />
-            <mat-autocomplete
-              #trainFromAc="matAutocomplete"
-              (optionSelected)="onCitySelected($event.option.value, 'countryIdFrom')"
-            >
-              @for (city of filterCities(form.get('from')?.value); track city.id) {
-                <mat-option [value]="city.name"
-                  >{{ city.name }}
-                  <span class="option-hint">{{ city.country_name }}</span></mat-option
-                >
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCityFor() !== 'from') {
-            <button mat-button class="add-new-link" (click)="startAddCity('from')">
-              <mat-icon>add</mat-icon> Add new city
-            </button>
+      <ng-container
+        *ngTemplateOutlet="
+          cityRowTpl;
+          context: {
+            form,
+            city: 'from',
+            country: 'countryIdFrom',
+            label: 'From',
+            stateLabel: 'From State',
+            countryLabel: 'From Country',
+            placeholder: 'Departure station',
           }
-        </div>
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>From Country</mat-label>
-            <input
-              matInput
-              [value]="displayCountryFn(form.get('countryIdFrom')?.value)"
-              (input)="onCountryInput($any($event.target).value, 'countryIdFrom')"
-              [matAutocomplete]="trainFromCountryAc"
-              placeholder="Type to search countries..."
-            />
-            <mat-icon matSuffix>arrow_drop_down</mat-icon>
-            <mat-autocomplete
-              #trainFromCountryAc="matAutocomplete"
-              (optionSelected)="onCountrySelected($event.option.value, 'countryIdFrom')"
-            >
-              @for (
-                country of filterCountries(countryInputValues()['countryIdFrom'] ?? '');
-                track country.id
-              ) {
-                <mat-option [value]="country.id">{{ country.name }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCountryFor() !== 'countryIdFrom') {
-            <button mat-button class="add-new-link" (click)="startAddCountry('countryIdFrom')">
-              <mat-icon>add</mat-icon> Add new country
-            </button>
+        "
+      ></ng-container>
+      <ng-container
+        *ngTemplateOutlet="
+          cityRowTpl;
+          context: {
+            form,
+            city: 'to',
+            country: 'countryIdTo',
+            label: 'To',
+            stateLabel: 'To State',
+            countryLabel: 'To Country',
+            placeholder: 'Arrival station',
           }
-        </div>
-      </div>
-      @if (addingNewCityFor() === 'from') {
-        <ng-container *ngTemplateOutlet="addCityTpl; context: { $implicit: 'from' }"></ng-container>
-      }
-      @if (addingNewCountryFor() === 'countryIdFrom') {
-        <ng-container
-          *ngTemplateOutlet="addCountryTpl; context: { $implicit: 'countryIdFrom' }"
-        ></ng-container>
-      }
+        "
+      ></ng-container>
+    }
 
-      <div class="form-row two-col">
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>To</mat-label>
-            <input
-              matInput
-              formControlName="to"
-              placeholder="Arrival station"
-              [matAutocomplete]="trainToAc"
-            />
-            <mat-autocomplete
-              #trainToAc="matAutocomplete"
-              (optionSelected)="onCitySelected($event.option.value, 'countryIdTo')"
-            >
-              @for (city of filterCities(form.get('to')?.value); track city.id) {
-                <mat-option [value]="city.name"
-                  >{{ city.name }}
-                  <span class="option-hint">{{ city.country_name }}</span></mat-option
-                >
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCityFor() !== 'to') {
-            <button mat-button class="add-new-link" (click)="startAddCity('to')">
-              <mat-icon>add</mat-icon> Add new city
-            </button>
-          }
-        </div>
-        <div class="form-field">
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>To Country</mat-label>
-            <input
-              matInput
-              [value]="displayCountryFn(form.get('countryIdTo')?.value)"
-              (input)="onCountryInput($any($event.target).value, 'countryIdTo')"
-              [matAutocomplete]="trainToCountryAc"
-              placeholder="Type to search countries..."
-            />
-            <mat-icon matSuffix>arrow_drop_down</mat-icon>
-            <mat-autocomplete
-              #trainToCountryAc="matAutocomplete"
-              (optionSelected)="onCountrySelected($event.option.value, 'countryIdTo')"
-            >
-              @for (
-                country of filterCountries(countryInputValues()['countryIdTo'] ?? '');
-                track country.id
-              ) {
-                <mat-option [value]="country.id">{{ country.name }}</mat-option>
-              }
-            </mat-autocomplete>
-          </mat-form-field>
-          @if (isAdmin && addingNewCountryFor() !== 'countryIdTo') {
-            <button mat-button class="add-new-link" (click)="startAddCountry('countryIdTo')">
-              <mat-icon>add</mat-icon> Add new country
-            </button>
-          }
-        </div>
-      </div>
-      @if (addingNewCityFor() === 'to') {
-        <ng-container *ngTemplateOutlet="addCityTpl; context: { $implicit: 'to' }"></ng-container>
-      }
-      @if (addingNewCountryFor() === 'countryIdTo') {
-        <ng-container
-          *ngTemplateOutlet="addCountryTpl; context: { $implicit: 'countryIdTo' }"
-        ></ng-container>
-      }
+    @if (type !== 'attraction') {
+      <p class="city-credit">
+        City data from
+        <a href="https://www.geonames.org" target="_blank" rel="noopener noreferrer">GeoNames</a>
+        through
+        <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+      </p>
     }
   </div>
 </ng-template>
 
-<!-- ── Inline add new country template ── -->
-<ng-template #addCountryTpl let-fieldKey>
-  <div class="inline-add-card">
-    <span class="inline-add-label">Add new country</span>
-    <div class="inline-add-row">
-      <mat-form-field appearance="outline" class="inline-add-field">
-        <mat-label>Country name</mat-label>
-        <input
-          matInput
-          [value]="newCountryName()"
-          (input)="newCountryName.set($any($event.target).value)"
-          placeholder="e.g. Iceland"
-        />
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="inline-add-coord">
-        <mat-label>Lat</mat-label>
-        <input
-          matInput
-          type="number"
-          [value]="newCountryLat()"
-          (input)="newCountryLat.set(parseCoordinate($event))"
-          placeholder="0"
-        />
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="inline-add-coord">
-        <mat-label>Lng</mat-label>
-        <input
-          matInput
-          type="number"
-          [value]="newCountryLng()"
-          (input)="newCountryLng.set(parseCoordinate($event))"
-          placeholder="0"
-        />
-      </mat-form-field>
-      <button
-        mat-stroked-button
-        class="lookup-btn"
-        (click)="lookupCountryCoords()"
-        [disabled]="geocodingCountry() || !newCountryName().trim()"
-        matTooltip="Lookup coordinates"
-      >
-        @if (geocodingCountry()) {
-          <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
-        } @else {
-          <mat-icon>my_location</mat-icon>
-        }
-      </button>
-      <button mat-stroked-button (click)="cancelAddCountry()" [disabled]="savingCountry()">
-        Cancel
-      </button>
-      <button
-        mat-raised-button
-        color="primary"
-        (click)="confirmAddCountry(fieldKey)"
-        [disabled]="
-          savingCountry() ||
-          !newCountryName().trim() ||
-          newCountryLat() === null ||
-          newCountryLng() === null
-        "
-      >
-        @if (savingCountry()) {
-          <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
-        }
-        Add
-      </button>
+<!-- ── City with its state and country ── -->
+<ng-template
+  #cityRowTpl
+  let-form="form"
+  let-city="city"
+  let-country="country"
+  let-label="label"
+  let-stateLabel="stateLabel"
+  let-countryLabel="countryLabel"
+  let-placeholder="placeholder"
+>
+  <div class="form-row two-col">
+    <app-city-field
+      class="form-field"
+      [control]="form.get(city)"
+      [label]="label"
+      [placeholder]="placeholder"
+      [cities]="cities()"
+      (picked)="onCityPicked(form, city, $event, country)"
+      (typed)="onCityCleared(form, city, country)"
+      (removed)="onCityCleared(form, city, country)"
+    />
+    <div class="form-field city-detail">
+      <span class="city-detail-label">{{ stateLabel }}</span>
+      <span class="city-detail-value">{{ cityState(form, city, country) || '—' }}</span>
+    </div>
+    <div class="form-field city-detail">
+      <span class="city-detail-label">{{ countryLabel }}</span>
+      <span class="city-detail-value">{{ cityCountry(form, city, country) || '—' }}</span>
     </div>
   </div>
 </ng-template>
 
-<!-- ── Inline add new city template ── -->
-<ng-template #addCityTpl let-fieldKey>
-  <div class="inline-add-card">
-    <span class="inline-add-label">Add new city</span>
-    <div class="inline-add-row">
-      <mat-form-field appearance="outline" class="inline-add-field">
-        <mat-label>City name</mat-label>
-        <input
-          matInput
-          [value]="newCityName()"
-          (input)="newCityName.set($any($event.target).value)"
-          placeholder="e.g. Reykjavik"
-        />
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="inline-add-field">
-        <mat-label>Country</mat-label>
-        <mat-select
-          [value]="newCityCountryId()"
-          (selectionChange)="newCityCountryId.set($event.value)"
-        >
-          @for (country of countries(); track country.id) {
-            <mat-option [value]="country.id">{{ country.name }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-    </div>
-    <div class="inline-add-row">
-      <mat-form-field appearance="outline" class="inline-add-coord">
-        <mat-label>Lat</mat-label>
-        <input
-          matInput
-          type="number"
-          [value]="newCityLat()"
-          (input)="newCityLat.set(parseCoordinate($event))"
-          placeholder="0"
-        />
-      </mat-form-field>
-      <mat-form-field appearance="outline" class="inline-add-coord">
-        <mat-label>Lng</mat-label>
-        <input
-          matInput
-          type="number"
-          [value]="newCityLng()"
-          (input)="newCityLng.set(parseCoordinate($event))"
-          placeholder="0"
-        />
-      </mat-form-field>
-      <button
-        mat-stroked-button
-        class="lookup-btn"
-        (click)="lookupCityCoords()"
-        [disabled]="geocodingCity() || !newCityName().trim()"
-        matTooltip="Lookup coordinates"
+<!-- ── Country type-ahead ── -->
+<ng-template #countryFieldTpl let-form="form" let-key="key" let-label="label">
+  <div class="form-field">
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>{{ label }}</mat-label>
+      <input
+        matInput
+        [value]="displayCountryFn(form.get(key)?.value)"
+        (input)="onCountryInput($any($event.target).value, key)"
+        [matAutocomplete]="countryAc"
+        placeholder="Type to search countries..."
+      />
+      <mat-icon matSuffix>arrow_drop_down</mat-icon>
+      <mat-autocomplete
+        #countryAc="matAutocomplete"
+        [displayWith]="displayCountryFn"
+        (optionSelected)="onCountrySelected($event.option.value, key)"
       >
-        @if (geocodingCity()) {
-          <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
-        } @else {
-          <mat-icon>my_location</mat-icon>
+        @for (country of filterCountries(countryInputValues()[key]); track country.id) {
+          <mat-option [value]="country.id">{{ country.name }}</mat-option>
         }
-      </button>
-      <button mat-stroked-button (click)="cancelAddCity()" [disabled]="savingCity()">Cancel</button>
-      <button
-        mat-raised-button
-        color="primary"
-        (click)="confirmAddCity(fieldKey)"
-        [disabled]="
-          savingCity() ||
-          !newCityName().trim() ||
-          !newCityCountryId() ||
-          newCityLat() === null ||
-          newCityLng() === null
-        "
-      >
-        @if (savingCity()) {
-          <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
-        }
-        Add
-      </button>
-    </div>
+      </mat-autocomplete>
+    </mat-form-field>
+    @if (form.get(key)?.touched && form.get(key)?.hasError('required')) {
+      <p class="country-error" role="alert">Pick a country from the list</p>
+    }
   </div>
 </ng-template>

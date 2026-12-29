@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
+  AddSuggestedAttractionRequest,
   Attraction,
   AttractionAlias,
   AttractionType,
@@ -104,6 +105,13 @@ export class AttractionsService {
    */
   createAttraction(attraction: CreateAttractionRequest): Observable<AttractionResponse> {
     return this.http.post<AttractionResponse>(this.apiUrl, attraction);
+  }
+
+  /**
+   * Create an attraction from a suggestion. The API fills in its details.
+   */
+  addSuggestedAttraction(request: AddSuggestedAttractionRequest): Observable<AttractionResponse> {
+    return this.http.post<AttractionResponse>(this.apiUrl, request);
   }
 
   /**

@@ -14,6 +14,10 @@ import attractions from './attractions';
 import tags from './tags';
 import { photoUrl } from '../utils/photoStorage';
 import session from './session';
+import { attractionService } from '../services/attractionService';
+import { cityService } from '../services/cityService';
+import { geocodeService } from '../services/geocodeService';
+import { infoService } from '../services/infoService';
 import { sessionService } from '../services/sessionService';
 import { DuplicateUserError, userService } from '../services/userService';
 
@@ -233,6 +237,145 @@ describe('signed-in users who are not admins', () => {
     expect(photoService.updatePhoto).toHaveBeenCalledTimes(1);
     expect(photoService.deletePhotoById).toHaveBeenCalledWith(1);
     expect(photoService.removePhoto).toHaveBeenCalledTimes(1);
+  });
+
+  describe('adding a city', () => {
+    const rome = {
+      id: 3169070,
+      name: 'Rome',
+      country: 'Italy',
+      country_code: 'IT',
+      country_id: 8,
+      state_id: null,
+      lat: 41.89,
+      lng: 12.51,
+    };
+    let find: jest.SpyInstance;
+    let create: jest.SpyInstance;
+    beforeEach(() => {
+      find = jest.spyOn(geocodeService, 'getSuggestedCity').mockResolvedValue(rome);
+      create = jest.spyOn(cityService, 'createCity').mockResolvedValue({ id: 5 });
+      jest.spyOn(infoService, 'findCityArticle').mockRejectedValue(new Error('offline'));
+    });
+    afterEach(() =>
+      [find, create, infoService.findCityArticle as jest.Mock].forEach((spy) => spy.mockRestore())
+    );
+
+    it('takes the details from the lookup and not from the request', async () => {
+      const response = await request('POST', 'cities', memberToken, {
+        place_id: rome.id,
+        last_visited: '2024-05-01',
+        name: 'Fake',
+        lat: 1,
+        lng: 1,
+        country_id: 2,
+        wiki_term: 'Fake',
+      });
+      expect(response.status).toBe(201);
+      expect(create).toHaveBeenCalledWith(
+        {
+          name: 'Rome',
+          lat: 41.89,
+          lng: 12.51,
+          country_id: 8,
+          state_id: undefined,
+          last_visited: '2024-05-01',
+          wiki_term: undefined,
+        },
+        member.id
+      );
+    });
+
+    it('is refused without a known city and country', async () => {
+      const add = (place_id: unknown) => request('POST', 'cities', memberToken, { place_id });
+      expect((await add('3169070')).status).toBe(403);
+      find.mockResolvedValueOnce(undefined);
+      expect((await add(1)).status).toBe(400);
+      find.mockResolvedValueOnce({ ...rome, country_id: null });
+      expect((await add(1)).status).toBe(400);
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('adding an attraction', () => {
+    const tower = {
+      id: 'R1',
+      name: 'Eiffel Tower',
+      kind: 'Towers',
+      wikidata: 'Q243',
+      lat: 48.86,
+      lng: 2.29,
+    };
+    const france = { country: 'France', country_id: 8, state_id: null };
+    const types = [
+      { id: 1, name: 'UNESCO', slug: 'unesco' },
+      { id: 4, name: 'Landmark', slug: 'landmark' },
+    ];
+    let find: jest.SpyInstance;
+    let locate: jest.SpyInstance;
+    let facts: jest.SpyInstance;
+    let create: jest.SpyInstance;
+    beforeEach(() => {
+      find = jest.spyOn(geocodeService, 'getSuggestedAttraction').mockResolvedValue(tower);
+      locate = jest.spyOn(geocodeService, 'findPlace').mockResolvedValue(france);
+      facts = jest.spyOn(infoService, 'getAttractionFacts').mockResolvedValue({
+        title: 'Eiffel Tower',
+        types: ['unesco'],
+        description: 'tower in Paris, France',
+      });
+      jest.spyOn(attractionService, 'getAttractionTypes').mockResolvedValue(types);
+      create = jest.spyOn(attractionService, 'createAttraction').mockResolvedValue({ id: 5 });
+    });
+    afterEach(() =>
+      [find, locate, facts, create, attractionService.getAttractionTypes as jest.Mock].forEach(
+        (spy) => spy.mockRestore()
+      )
+    );
+    const add = (place_id: unknown, more = {}) =>
+      request('POST', 'attractions', memberToken, { place_id, ...more });
+
+    it('takes the details from the lookups and not from the request', async () => {
+      const fake = { name: 'Fake', lat: 1, lng: 1, country_id: 2, type_ids: [4] };
+      const text = { wiki_term: 'Fake', description: 'Fake' };
+      const response = await add('R1', { last_visited: '2024-05-01', ...fake, ...text });
+      expect(response.status).toBe(201);
+      expect(create).toHaveBeenCalledWith(
+        {
+          name: 'Eiffel Tower',
+          lat: 48.86,
+          lng: 2.29,
+          country_id: 8,
+          state_ids: [],
+          type_ids: [1],
+          last_visited: '2024-05-01',
+          wiki_term: 'Eiffel Tower',
+          description: 'tower in Paris, France',
+        },
+        member.id
+      );
+    });
+
+    it('works without the article, types and description', async () => {
+      facts.mockRejectedValueOnce(new Error('offline'));
+      expect((await add('R1')).status).toBe(201);
+      expect(create.mock.calls[0][0]).toMatchObject({ name: 'Eiffel Tower', type_ids: [] });
+    });
+
+    it('is refused without a known attraction and country', async () => {
+      jest.spyOn(console, 'error').mockImplementation();
+      expect((await add(undefined, { name: 'Mine', country_id: 1, lat: 1, lng: 1 })).status).toBe(
+        403
+      );
+      expect((await add('../R1')).status).toBe(403);
+      find.mockResolvedValueOnce(undefined);
+      expect((await add('R1')).status).toBe(400);
+      locate.mockResolvedValueOnce({ ...france, country_id: null });
+      expect((await add('R1')).status).toBe(400);
+      locate.mockRejectedValueOnce(new Error('offline'));
+      expect((await add('R1')).status).toBe(502);
+      expect(create).not.toHaveBeenCalled();
+      (console.error as jest.Mock).mockRestore();
+    });
   });
 
   it('reports a missing photo', async () => {

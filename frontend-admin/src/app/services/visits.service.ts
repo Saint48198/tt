@@ -26,7 +26,8 @@ export class VisitsService {
       )
       .afterClosed()
       .pipe(
-        filter((result) => result !== undefined),
+        // Cancel closes the dialog with an empty string, and Escape with undefined.
+        filter((result) => !!result),
         switchMap((result) => this.http.put(`/api/visits/${type}/${place.id}`, result)),
         tap(() => this.snackBar.open('Visited date saved', 'Close', { duration: 3000 })),
         catchError((err) => {

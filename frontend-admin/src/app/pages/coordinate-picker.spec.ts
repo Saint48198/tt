@@ -3,28 +3,29 @@ import { DebugElement, getDebugNode } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatButtonHarness } from '@angular/material/button/testing';
+import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatDialogHarness } from '@angular/material/dialog/testing';
 import { MatInputHarness } from '@angular/material/input/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { MapComponent } from '@shared/components';
 import { latLng } from 'leaflet';
 import { of } from 'rxjs';
+import { LocationDetailsDialogComponent } from '../components/location-details-dialog/location-details-dialog.component';
 import { AttractionsService } from '../services/attractions.service';
 import { CountriesService } from '../services/countries.service';
 import { StatesService } from '../services/states.service';
 import { WorldRegionsService } from '../services/world-regions.service';
 import { AttractionEditComponent } from './attraction-edit/attraction-edit.component';
-import { CityEditComponent } from './city-edit/city-edit.component';
 import { CountryEditComponent } from './country-edit/country-edit.component';
 
 const pages = [
   { title: 'Add Country', component: CountryEditComponent },
-  { title: 'Add City', component: CityEditComponent },
-  { title: 'Add Attraction', component: AttractionEditComponent },
+  { title: 'Edit city details', component: LocationDetailsDialogComponent },
+  { title: 'Edit Attraction', component: AttractionEditComponent, id: '5' },
 ];
 
-type AddPage = CountryEditComponent | CityEditComponent | AttractionEditComponent;
+type AddPage = CountryEditComponent | LocationDetailsDialogComponent | AttractionEditComponent;
 
 function clickMap(lat: number, lng: number): void {
   const mapElement = document.querySelector('mat-dialog-container lib-map');
@@ -35,7 +36,7 @@ function clickMap(lat: number, lng: number): void {
   map.fire('click', { latlng: latLng(lat, lng) });
 }
 
-for (const { title, component } of pages) {
+for (const { title, component, id } of pages) {
   describe(`${title} map picker`, () => {
     beforeEach(() => {
       TestBed.configureTestingModule({
@@ -48,7 +49,26 @@ for (const { title, component } of pages) {
           { provide: StatesService, useValue: { getAllStates: () => of({ states: [] }) } },
           {
             provide: AttractionsService,
-            useValue: { getAttractionTypes: () => of({ types: [] }) },
+            useValue: {
+              getAttractionTypes: () => of({ types: [] }),
+              getAttraction: () => of({ id: 5, name: 'Park', aliases: [] }),
+            },
+          },
+          {
+            provide: ActivatedRoute,
+            useValue: { snapshot: { paramMap: convertToParamMap(id ? { id } : {}) } },
+          },
+          // Only the city details dialog uses these.
+          { provide: MatDialogRef, useValue: {} },
+          {
+            provide: MAT_DIALOG_DATA,
+            useValue: {
+              type: 'city',
+              name: '',
+              details: { country_id: null, state_id: null, lat: null, lng: null },
+              countries: [],
+              states: [],
+            },
           },
           { provide: WorldRegionsService, useValue: { getRegions: () => of([]) } },
         ],
@@ -66,7 +86,7 @@ for (const { title, component } of pages) {
         MatInputHarness.with({ selector: '[formControlName="lng"]' })
       );
       const host = fixture.nativeElement as HTMLElement;
-      expect(host.querySelector('h1')?.textContent?.trim()).toBe(title);
+      expect(host.querySelector('h1, h2')?.textContent?.trim()).toBe(title);
       const link = host.querySelector<HTMLButtonElement>('app-coordinate-picker-link button');
       if (!link) throw new Error('Expected the coordinate picker button');
       expect(link.textContent).toContain('Pick on map');

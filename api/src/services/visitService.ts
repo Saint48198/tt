@@ -27,6 +27,10 @@ export function joinVisits(type: VisitedType, idColumn: string, userParam: numbe
           AND v.user_id = $${userParam}::int`;
 }
 
+/** SQL for a name without accents, capitals and surrounding spaces, to compare names. */
+export const plainName = (value: string): string =>
+  `LOWER(REGEXP_REPLACE(NORMALIZE(TRIM(${value}), NFD), '[\\u0300-\\u036f]', '', 'g'))`;
+
 /** The direction for an ORDER BY. Never-visited places come last either way. */
 export function sortDirection(sortBy: string, sortOrder: string): string {
   return sortOrder.toUpperCase() + (sortBy === 'last_visited' ? ' NULLS LAST' : '');

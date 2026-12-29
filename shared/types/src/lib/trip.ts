@@ -9,21 +9,36 @@ export interface Trip {
   updated_date?: string;
 }
 
+/**
+ * The city picked for a field of a plan item. The name itself is in the field. A place
+ * that was typed instead of picked has no such city, and no country.
+ */
+export interface PlanCity {
+  /** The city in our list */
+  city_id?: number;
+  /** The id of a CitySuggestion that is not in our list yet. Saving the trip adds it. */
+  place_id?: number;
+  state?: string;
+  country?: string;
+}
+
 export interface PlanItem {
   id: number;
   order: number;
   type: string;
   startDate: string;
   endDate: string;
+  /** Picked cities by the name of their field, such as "from" */
+  cities?: Record<string, PlanCity>;
   [key: string]: unknown;
 }
 
 export interface PlanFlight extends PlanItem {
   type: 'flight';
   from: string;
-  fromCountryId: number;
+  fromCountryId: number | null;
   to: string;
-  toCountryId: number;
+  toCountryId: number | null;
 }
 
 export interface PlanAttraction extends PlanItem {
@@ -38,7 +53,7 @@ export interface PlanAccommodation extends PlanItem {
   type: 'accommodation';
   name: string;
   city: string;
-  countryId: number;
+  countryId: number | null;
 }
 
 export interface PlanCarRental extends PlanItem {
@@ -51,17 +66,17 @@ export interface PlanCarRental extends PlanItem {
 export interface PlanFerry extends PlanItem {
   type: 'ferry';
   from: string;
-  countryIdFrom: number;
+  countryIdFrom: number | null;
   to: string;
-  countryIdTo: number;
+  countryIdTo: number | null;
 }
 
 export interface TrainPlan extends PlanItem {
   type: 'train';
   from: string;
-  countryIdFrom: number;
+  countryIdFrom: number | null;
   to: string;
-  countryIdTo: number;
+  countryIdTo: number | null;
 }
 
 export type AnyPlanItem =

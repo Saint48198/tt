@@ -13,6 +13,7 @@ jest.mock('../db', () => ({
   db: { get: jest.fn(), all: jest.fn(), run: jest.fn(), pool: { connect: jest.fn() } },
 }));
 jest.mock('../utils/authUtil', () => ({
+  isAdmin: () => true,
   requireAdmin: ((_req, res, next) => {
     res.locals.actor = { id: 1 };
     next();

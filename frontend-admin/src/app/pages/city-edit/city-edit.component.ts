@@ -11,9 +11,9 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { EMPTY, Subject, catchError, map, of, startWith, switchMap, timer } from 'rxjs';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
 import {
   MatAutocompleteModule,
   MatAutocompleteSelectedEvent,
@@ -26,9 +26,15 @@ import { MatDatepickerModule, MatDatepicker } from '@angular/material/datepicker
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { escapeHtml, MapComponent, MapCoordinates, MapMarker } from '@shared/components';
-import { HasUnsavedChanges } from '@shared/services';
-import { CoordinatePickerLinkComponent } from '../../components/coordinate-picker-link/coordinate-picker-link.component';
+import { escapeHtml, MapComponent, MapMarker } from '@shared/components';
+import { AuthService, HasUnsavedChanges } from '@shared/services';
+import {
+  LocationDetails,
+  LocationDetailsDialogComponent,
+  LocationDetailsDialogData,
+} from '../../components/location-details-dialog/location-details-dialog.component';
+import { LocationDetailsComponent } from '../../components/location-details/location-details.component';
+import { LocationFieldsComponent } from '../../components/location-fields/location-fields.component';
 import { PhotoGalleryComponent } from '../../components/photo-gallery/photo-gallery.component';
 import { provideMonthYearDates } from '../../utils/month-year-date';
 import { CitiesService } from '../../services/cities.service';
@@ -36,7 +42,12 @@ import { CountriesService } from '../../services/countries.service';
 import { StatesService } from '../../services/states.service';
 import { GeocodeService } from '../../services/geocode.service';
 import { InfoService, InfoResult } from '../../services/info.service';
-import { City, CityAlias, Country, State } from '../../interfaces';
+import { City, CityAlias, CitySuggestion, Country, State } from '../../interfaces';
+
+type SuggestionStatus = 'idle' | 'loading' | 'done' | 'failed';
+
+/** Shortest text worth looking up. The API refuses anything shorter. */
+const MIN_LOOKUP_LENGTH = 3;
 
 @Component({
   standalone: true,
@@ -47,7 +58,6 @@ import { City, CityAlias, Country, State } from '../../interfaces';
     RouterModule,
     MatFormFieldModule,
     MatInputModule,
-    MatSelectModule,
     MatAutocompleteModule,
     MatButtonModule,
     MatIconModule,
@@ -58,7 +68,8 @@ import { City, CityAlias, Country, State } from '../../interfaces';
     MatChipsModule,
     MatDialogModule,
     MapComponent,
-    CoordinatePickerLinkComponent,
+    LocationDetailsComponent,
+    LocationFieldsComponent,
     PhotoGalleryComponent,
   ],
   templateUrl: './city-edit.component.html',
@@ -78,11 +89,13 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
 
+  /** Others can only pick a city. The API enforces this as well. */
+  readonly isAdmin = inject(AuthService).hasRole('admin');
+
   form!: FormGroup;
   isEditMode = signal(false);
   loading = signal(false);
   saving = signal(false);
-  geocoding = signal(false);
   loadingWiki = signal(false);
   wikiInfo = signal<InfoResult | null>(null);
   cityId: number | null = null;
@@ -93,16 +106,35 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
   hasCoordinates = signal(false);
   private saved = false;
 
-  // Country combo box (search input + single-select via mat-autocomplete)
-  countryQuery = signal('');
-  countryOptions = computed<Country[]>(() => {
-    const q = this.countryQuery().trim().toLowerCase();
-    const all = this.countries();
-    if (!q) return all;
-    return all.filter(
-      (c) => c.name.toLowerCase().includes(q) || (c.abbreviation ?? '').toLowerCase().includes(q)
-    );
+  // City details, shown read-only when adding a city
+  details = signal<LocationDetails>({ country_id: null, state_id: null, lat: null, lng: null });
+  countryName = computed(
+    () => this.countries().find((c) => c.id === this.details().country_id)?.name
+  );
+  stateName = computed(() => this.states().find((s) => s.id === this.details().state_id)?.name);
+  submitted = signal(false);
+  detailsError = computed(() => {
+    const { country_id, lat, lng } = this.details();
+    const missing = country_id == null || lat == null || lng == null;
+    if (!this.submitted() || !missing) return '';
+    return this.isAdmin
+      ? 'Enter a city name, then pick a suggestion or use Edit city details.'
+      : 'Type a city name and pick a suggestion.';
   });
+
+  // City type-ahead (only when adding a city)
+  private readonly nameTyped = new Subject<string>();
+  suggestions = signal<CitySuggestion[]>([]);
+  suggestionStatus = signal<SuggestionStatus>('idle');
+  /** What the chosen suggestion could not fill in, if anything */
+  suggestionNote = signal('');
+
+  // Wikipedia article of the chosen suggestion
+  private readonly cityChosen = new Subject<CitySuggestion | null>();
+  private chosenCity: CitySuggestion | null = null;
+  /** The term that was filled in, to tell it from one the admin typed */
+  private filledWikiTerm = '';
+  wikiNote = signal('');
 
   // Alias management
   aliases = signal<CityAlias[]>([]);
@@ -131,6 +163,9 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
       this.isEditMode.set(true);
       this.cityId = +id;
       this.loadCity(this.cityId);
+    } else {
+      this.watchTypedName();
+      this.watchChosenCity();
     }
 
     // React to lat/lng form changes to update the map
@@ -142,75 +177,138 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
       .get('lng')
       ?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.updateMapFromForm());
+    this.form.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ country_id, state_id, lat, lng }) =>
+        this.details.set({ country_id, state_id, lat, lng })
+      );
+  }
 
-    // Keep the country combo box in sync with the country_id form control
-    // (fires on both user selection and programmatic patch during load).
-    this.form
-      .get('country_id')
-      ?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((countryId: number | null) => {
-        this.syncCountryQueryFromId(countryId);
-        // If the selected state no longer belongs to the new country, clear it.
-        const stateId = this.form.get('state_id')?.value;
-        if (stateId != null) {
-          const state = this.states().find((s) => s.id === stateId);
-          if (!state || (countryId != null && Number(state.country_id) !== Number(countryId))) {
-            this.form.get('state_id')?.setValue(null, { emitEvent: false });
-          }
-        }
+  // --- City type-ahead ---
+
+  private watchTypedName(): void {
+    this.nameTyped
+      .pipe(
+        map((text) => text.trim()),
+        switchMap((text) => {
+          const idle = { status: 'idle' as SuggestionStatus, suggestions: [] as CitySuggestion[] };
+          if (text.length < MIN_LOOKUP_LENGTH) return of(idle);
+          return timer(300).pipe(
+            switchMap(() => this.geocodeService.suggestCities(text)),
+            map((suggestions) => ({ status: 'done' as SuggestionStatus, suggestions })),
+            catchError(() => of({ ...idle, status: 'failed' as SuggestionStatus })),
+            startWith({ ...idle, status: 'loading' as SuggestionStatus })
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(({ status, suggestions }) => {
+        this.suggestionStatus.set(status);
+        this.suggestions.set(suggestions);
       });
   }
 
-  /** Set the visible input text from a country id (no-op if not loaded yet). */
-  private syncCountryQueryFromId(countryId: number | null): void {
-    if (countryId == null) {
-      this.countryQuery.set('');
-      return;
+  private watchChosenCity(): void {
+    const control = this.form.get('wiki_term');
+    this.cityChosen
+      .pipe(
+        switchMap((city) => {
+          if (!city) {
+            this.wikiNote.set('');
+            this.wikiInfo.set(null);
+            return EMPTY;
+          }
+          // Leave a term the admin typed.
+          if (control?.value && control.value !== this.filledWikiTerm) return EMPTY;
+          control?.setValue('');
+          this.wikiInfo.set(null);
+          this.wikiNote.set('Looking for the Wikipedia article…');
+          return this.infoService.findCityArticle(city).pipe(catchError(() => of(null)));
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((title) => {
+        const typedMeanwhile = !!control?.value;
+        this.wikiNote.set(title || typedMeanwhile ? '' : 'No Wikipedia article was found.');
+        if (!title || typedMeanwhile) return;
+        this.filledWikiTerm = title;
+        control?.setValue(title);
+      });
+  }
+
+  onNameTyped(text: string): void {
+    this.suggestionNote.set('');
+    this.nameTyped.next(text);
+    // Only admins can combine a typed name with these details.
+    if (!this.isAdmin && this.chosenCity) {
+      this.chosenCity = null;
+      this.cityChosen.next(null);
+      this.form.patchValue({
+        country_id: null,
+        state_id: null,
+        lat: null,
+        lng: null,
+        wiki_term: '',
+      });
     }
-    const country = this.countries().find((c) => c.id === countryId);
-    if (country) this.countryQuery.set(country.name);
   }
 
-  // --- Country combo box handlers ---
+  displaySuggestion = (value: CitySuggestion | string | null): string =>
+    typeof value === 'string' ? value : (value?.name ?? '');
 
-  onCountryQueryChange(text: string): void {
-    this.countryQuery.set(text);
-    if (!text.trim()) {
-      // Empty input means "no country picked" → invalidate required control.
-      if (this.form.get('country_id')?.value != null) {
-        this.form.get('country_id')?.setValue(null);
-        this.form.get('country_id')?.markAsDirty();
-      }
-      return;
+  suggestionPlace(suggestion: CitySuggestion): string {
+    return [suggestion.county, suggestion.state, suggestion.country].filter(Boolean).join(', ');
+  }
+
+  onSuggestionSelected(event: MatAutocompleteSelectedEvent): void {
+    const suggestion = event.option.value as CitySuggestion;
+    this.chosenCity = suggestion;
+    const { name, country_id, state_id, lat, lng } = suggestion;
+    this.form.patchValue({ name, country_id, state_id, lat, lng });
+    this.form.markAsDirty();
+    // Also drops a lookup that is still on its way.
+    this.nameTyped.next('');
+    this.cityChosen.next(suggestion);
+
+    if (country_id === null) {
+      this.suggestionNote.set(`${suggestion.country} is not in the countries list.`);
+    } else if (state_id === null && this.states().some((s) => s.country_id === country_id)) {
+      this.suggestionNote.set(
+        suggestion.state
+          ? `${suggestion.state} is not in the states list, so State was left empty.`
+          : 'No state was found for this city.'
+      );
     }
-    // If the text no longer matches the currently-selected country, clear id.
-    const currentId = this.form.get('country_id')?.value as number | null;
-    if (currentId != null) {
-      const current = this.countries().find((c) => c.id === currentId);
-      if (current && current.name !== text) {
-        this.form.get('country_id')?.setValue(null);
-      }
-    }
   }
 
-  onCountrySelected(event: MatAutocompleteSelectedEvent): void {
-    const country = event.option.value as Country;
-    this.countryQuery.set(country.name);
-    this.form.get('country_id')?.setValue(country.id);
-    this.form.get('country_id')?.markAsDirty();
+  /** Correct the country, state and coordinates in a dialog. */
+  editDetails(): void {
+    this.dialog
+      .open<LocationDetailsDialogComponent, LocationDetailsDialogData, LocationDetails>(
+        LocationDetailsDialogComponent,
+        {
+          width: '640px',
+          maxWidth: 'calc(100vw - 32px)',
+          // Focusing the country field would open its list over the other fields.
+          autoFocus: 'first-heading',
+          data: {
+            type: 'city',
+            name: this.form.get('name')?.value ?? '',
+            details: this.details(),
+            countries: this.countries(),
+            states: this.states(),
+          },
+        }
+      )
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((details) => {
+        if (!details) return;
+        this.form.patchValue(details);
+        this.form.markAsDirty();
+        this.suggestionNote.set('');
+      });
   }
-
-  clearCountry(): void {
-    this.countryQuery.set('');
-    this.form.get('country_id')?.setValue(null);
-    this.form.get('country_id')?.markAsDirty();
-    this.form.get('country_id')?.markAsTouched();
-  }
-
-  displayCountry = (country: Country | string | null): string => {
-    if (!country) return '';
-    return typeof country === 'string' ? country : country.name;
-  };
 
   private initForm(): void {
     this.form = this.fb.group({
@@ -247,10 +345,6 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
       .subscribe({
         next: (response) => {
           this.countries.set(response.countries);
-          // If a country was already patched into the form before countries
-          // finished loading, populate the visible search text now.
-          const cid = this.form?.get('country_id')?.value as number | null;
-          this.syncCountryQueryFromId(cid);
         },
         error: (err) => {
           this.snackBar.open(err?.error?.message || 'Failed to load countries', 'Close', {
@@ -276,12 +370,6 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
           });
         },
       });
-  }
-
-  get filteredStates(): State[] {
-    const countryId = this.form.get('country_id')?.value;
-    if (!countryId) return this.states();
-    return this.states().filter((s) => s.country_id === countryId);
   }
 
   private loadCity(id: number): void {
@@ -347,50 +435,6 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
     this.mapMarkers.set([]);
   }
 
-  updateCoordinates(coordinates: MapCoordinates): void {
-    this.form.patchValue(coordinates);
-    this.form.markAsDirty();
-  }
-
-  lookupCoordinates(): void {
-    const name = this.form.get('name')?.value?.trim();
-    if (!name) {
-      this.snackBar.open('Please enter a city name first', 'Close', { duration: 3000 });
-      return;
-    }
-
-    const countryId = this.form.get('country_id')?.value;
-    const country = this.countries().find((c) => c.id === countryId);
-    const stateId = this.form.get('state_id')?.value;
-    const state = this.states().find((s) => s.id === stateId);
-
-    this.geocoding.set(true);
-
-    const request = country
-      ? { city: name, country: country.name, state: state?.name }
-      : { place: name };
-
-    this.geocodeService
-      .forwardGeocode(request)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (result) => {
-          this.form.patchValue({ lat: result.lat, lng: result.lng });
-          this.snackBar.open(`Coordinates found: ${result.lat}, ${result.lng}`, 'Close', {
-            duration: 3000,
-          });
-          this.geocoding.set(false);
-        },
-        error: (err) => {
-          this.snackBar.open(err?.error?.message || 'Failed to look up coordinates', 'Close', {
-            duration: 5000,
-            panelClass: 'error-snackbar',
-          });
-          this.geocoding.set(false);
-        },
-      });
-  }
-
   onMonthSelected(date: Date, datepicker: MatDatepicker<Date>): void {
     this.form.get('last_visited')?.setValue(new Date(date.getFullYear(), date.getMonth(), 1));
     datepicker.close();
@@ -424,6 +468,7 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
   }
 
   onSubmit(): void {
+    this.submitted.set(true);
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
@@ -445,7 +490,12 @@ export class CityEditComponent implements OnInit, HasUnsavedChanges {
     const request$ =
       this.isEditMode() && this.cityId
         ? this.citiesService.updateCity(this.cityId, payload)
-        : this.citiesService.createCity(payload);
+        : this.isAdmin || !this.chosenCity
+          ? this.citiesService.createCity(payload)
+          : this.citiesService.addSuggestedCity({
+              place_id: this.chosenCity.id,
+              last_visited: payload.last_visited,
+            });
 
     request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {

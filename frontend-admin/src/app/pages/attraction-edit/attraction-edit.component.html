@@ -3,7 +3,9 @@
     <button mat-icon-button routerLink="/attractions" aria-label="Back to Attractions">
       <mat-icon>arrow_back</mat-icon>
     </button>
-    <h1>{{ isEditMode() ? 'Edit Attraction' : 'Add Attraction' }}</h1>
+    <h1>
+      {{ isEditMode() ? 'Edit Attraction' : isAdmin ? 'Add Attraction' : 'Add Visited Attraction' }}
+    </h1>
   </div>
 
   @if (loading()) {
@@ -15,7 +17,68 @@
       <div class="form-row">
         <mat-form-field appearance="outline" class="form-field full-width">
           <mat-label>Name</mat-label>
-          <input matInput formControlName="name" placeholder="Attraction name" />
+          <input
+            #nameInput
+            matInput
+            formControlName="name"
+            placeholder="Attraction name"
+            autocomplete="off"
+            [matAutocomplete]="attractionAuto"
+            [matAutocompleteDisabled]="isEditMode()"
+            (input)="onNameTyped(nameInput.value)"
+          />
+          @if (suggestionStatus() === 'loading') {
+            <mat-spinner matSuffix diameter="20" class="lookup-spinner"></mat-spinner>
+          }
+          <mat-autocomplete
+            #attractionAuto="matAutocomplete"
+            [displayWith]="displaySuggestion"
+            (optionSelected)="onSuggestionSelected($event)"
+          >
+            @for (suggestion of suggestions(); track suggestion.id) {
+              <mat-option [value]="suggestion">
+                {{ suggestion.name }}
+                <span class="suggestion-kind">
+                  @if (suggestion.description) {
+                    {{ suggestion.description }}
+                  } @else {
+                    {{ suggestion.kind }} ({{ suggestion.lat.toFixed(2) }},
+                    {{ suggestion.lng.toFixed(2) }})
+                  }
+                </span>
+              </mat-option>
+            }
+          </mat-autocomplete>
+          @if (!isEditMode()) {
+            <mat-hint aria-live="polite">
+              @if (suggestionNote()) {
+                {{ suggestionNote() }}
+              } @else if (suggestionStatus() === 'failed') {
+                Attraction lookup is unavailable.
+                @if (isAdmin) {
+                  You can still fill in the form yourself.
+                }
+              } @else if (suggestionStatus() === 'done' && suggestions().length === 0) {
+                No matching attractions.
+                @if (isAdmin) {
+                  You can still fill in the form yourself.
+                }
+              } @else if (suggestionStatus() === 'done' && details().lat == null) {
+                Pick an attraction from the list to fill in its details.
+              } @else {
+                Attraction data from
+                <a href="https://opentripmap.com" target="_blank" rel="noopener noreferrer"
+                  >OpenTripMap</a
+                >, ©
+                <a
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >OpenStreetMap contributors</a
+                >
+              }
+            </mat-hint>
+          }
           @if (form.get('name')?.hasError('required') && form.get('name')?.touched) {
             <mat-error>Name is required</mat-error>
           }
@@ -25,19 +88,7 @@
         </mat-form-field>
       </div>
 
-      <div class="form-row two-col">
-        <mat-form-field appearance="outline" class="form-field">
-          <mat-label>Country</mat-label>
-          <mat-select formControlName="country_id" placeholder="Select a country">
-            @for (country of countries(); track country.id) {
-              <mat-option [value]="country.id">{{ country.name }}</mat-option>
-            }
-          </mat-select>
-          @if (form.get('country_id')?.hasError('required') && form.get('country_id')?.touched) {
-            <mat-error>Country is required</mat-error>
-          }
-        </mat-form-field>
-
+      <ng-template #lastVisited>
         <mat-form-field appearance="outline" class="form-field">
           <mat-label>Last Visited</mat-label>
           <input
@@ -56,76 +107,122 @@
             <mat-error>Enter a month and year, such as 05/2024</mat-error>
           }
         </mat-form-field>
-      </div>
+      </ng-template>
 
-      @if (showStates()) {
-        <div class="form-row">
-          <mat-form-field appearance="outline" class="form-field full-width">
-            <mat-label>States / Provinces</mat-label>
-            <mat-select
-              formControlName="state_ids"
-              placeholder="Select one or more states/provinces"
-              multiple
-            >
-              @for (state of states(); track state.id) {
-                <mat-option [value]="state.id">{{ state.name }}</mat-option>
+      @if (isEditMode()) {
+        <div class="form-row two-col">
+          <mat-form-field appearance="outline" class="form-field">
+            <mat-label>Country</mat-label>
+            <mat-select formControlName="country_id" placeholder="Select a country">
+              @for (country of countries(); track country.id) {
+                <mat-option [value]="country.id">{{ country.name }}</mat-option>
               }
             </mat-select>
-            @if (loadingStates()) {
-              <mat-hint>Loading states...</mat-hint>
+            @if (form.get('country_id')?.hasError('required') && form.get('country_id')?.touched) {
+              <mat-error>Country is required</mat-error>
+            }
+          </mat-form-field>
+
+          <ng-container [ngTemplateOutlet]="lastVisited" />
+        </div>
+
+        @if (showStates()) {
+          <div class="form-row">
+            <mat-form-field appearance="outline" class="form-field full-width">
+              <mat-label>States / Provinces</mat-label>
+              <mat-select
+                formControlName="state_ids"
+                placeholder="Select one or more states/provinces"
+                multiple
+              >
+                @for (state of states(); track state.id) {
+                  <mat-option [value]="state.id">{{ state.name }}</mat-option>
+                }
+              </mat-select>
+              @if (loadingStates()) {
+                <mat-hint>Loading states...</mat-hint>
+              } @else {
+                <mat-hint>An attraction can span multiple states/provinces.</mat-hint>
+              }
+            </mat-form-field>
+          </div>
+        }
+
+        @if (statesError()) {
+          <div class="form-row states-error" role="alert">
+            <span>Could not load states/provinces. Saving is off until they load.</span>
+            <button mat-stroked-button type="button" (click)="retryLoadStates()">Retry</button>
+          </div>
+        }
+
+        <div class="form-row-with-action">
+          <div class="form-row two-col">
+            <mat-form-field appearance="outline" class="form-field" subscriptSizing="dynamic">
+              <mat-label>Latitude</mat-label>
+              <input matInput type="number" formControlName="lat" placeholder="e.g. 37.0902" />
+              @if (form.get('lat')?.hasError('required') && form.get('lat')?.touched) {
+                <mat-error>Latitude is required</mat-error>
+              }
+            </mat-form-field>
+
+            <mat-form-field appearance="outline" class="form-field" subscriptSizing="dynamic">
+              <mat-label>Longitude</mat-label>
+              <input matInput type="number" formControlName="lng" placeholder="e.g. -95.7129" />
+              @if (form.get('lng')?.hasError('required') && form.get('lng')?.touched) {
+                <mat-error>Longitude is required</mat-error>
+              }
+            </mat-form-field>
+          </div>
+          <button
+            mat-stroked-button
+            type="button"
+            class="geocode-btn"
+            (click)="lookupCoordinates()"
+            [disabled]="geocoding() || !form.get('name')?.value"
+          >
+            @if (geocoding()) {
+              <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
             } @else {
-              <mat-hint>An attraction can span multiple states/provinces.</mat-hint>
+              <mat-icon>my_location</mat-icon>
             }
-          </mat-form-field>
+            Lookup
+          </button>
         </div>
-      }
-
-      @if (statesError()) {
-        <div class="form-row states-error" role="alert">
-          <span>Could not load states/provinces. Saving is off until they load.</span>
-          <button mat-stroked-button type="button" (click)="retryLoadStates()">Retry</button>
+        <div class="form-row">
+          <app-coordinate-picker-link
+            [center]="hasCoordinates() ? mapCenter() : null"
+            [disabled]="geocoding() || saving()"
+            (coordinatesChange)="updateCoordinates($event)"
+          />
         </div>
-      }
-
-      <div class="form-row-with-action">
-        <div class="form-row two-col">
-          <mat-form-field appearance="outline" class="form-field" subscriptSizing="dynamic">
-            <mat-label>Latitude</mat-label>
-            <input matInput type="number" formControlName="lat" placeholder="e.g. 37.0902" />
-            @if (form.get('lat')?.hasError('required') && form.get('lat')?.touched) {
-              <mat-error>Latitude is required</mat-error>
-            }
-          </mat-form-field>
-
-          <mat-form-field appearance="outline" class="form-field" subscriptSizing="dynamic">
-            <mat-label>Longitude</mat-label>
-            <input matInput type="number" formControlName="lng" placeholder="e.g. -95.7129" />
-            @if (form.get('lng')?.hasError('required') && form.get('lng')?.touched) {
-              <mat-error>Longitude is required</mat-error>
-            }
-          </mat-form-field>
-        </div>
-        <button
-          mat-stroked-button
-          type="button"
-          class="geocode-btn"
-          (click)="lookupCoordinates()"
-          [disabled]="geocoding() || !form.get('name')?.value"
-        >
-          @if (geocoding()) {
-            <mat-spinner diameter="18" class="button-spinner"></mat-spinner>
-          } @else {
-            <mat-icon>my_location</mat-icon>
-          }
-          Lookup
-        </button>
-      </div>
-      <div class="form-row">
-        <app-coordinate-picker-link
-          [center]="hasCoordinates() ? mapCenter() : null"
-          [disabled]="geocoding() || saving()"
-          (coordinatesChange)="updateCoordinates($event)"
+      } @else {
+        <app-location-details
+          type="attraction"
+          stateLabel="States"
+          [country]="countryName()"
+          [state]="stateNames()"
+          [lat]="details().lat"
+          [lng]="details().lng"
+          [error]="detailsError()"
+          [canEdit]="isAdmin"
+          [editDisabled]="saving() || !form.get('name')?.value?.trim()"
+          (edit)="editDetails()"
         />
+      }
+
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="form-field full-width">
+          <mat-label>Description</mat-label>
+          <input
+            matInput
+            formControlName="description"
+            placeholder="Short description"
+            [readonly]="!isAdmin"
+          />
+          @if (form.get('description')?.hasError('maxlength')) {
+            <mat-error>Description must be 255 characters or less</mat-error>
+          }
+        </mat-form-field>
       </div>
 
       <div class="form-row">
@@ -139,11 +236,22 @@
         </mat-form-field>
       </div>
 
-      <div class="form-row">
+      <div class="form-row" [class.two-col]="!isEditMode()">
+        @if (!isEditMode()) {
+          <ng-container [ngTemplateOutlet]="lastVisited" />
+        }
         <div class="wiki-field-with-action">
           <mat-form-field appearance="outline" class="form-field full-width">
             <mat-label>Wiki Term</mat-label>
-            <input matInput formControlName="wiki_term" placeholder="Wikipedia search term" />
+            <input
+              matInput
+              formControlName="wiki_term"
+              placeholder="Wikipedia search term"
+              [readonly]="!isAdmin"
+            />
+            @if (wikiNote()) {
+              <mat-hint aria-live="polite">{{ wikiNote() }}</mat-hint>
+            }
             @if (form.get('wiki_term')?.hasError('maxlength')) {
               <mat-error>Wiki term must be 255 characters or less</mat-error>
             }

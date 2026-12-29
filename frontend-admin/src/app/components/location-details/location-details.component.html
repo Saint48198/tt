@@ -1,0 +1,31 @@
+<section class="details" [attr.aria-label]="type() + ' details'">
+  <dl>
+    <div>
+      <dt>Country</dt>
+      <dd>{{ country() || '—' }}</dd>
+    </div>
+    <div>
+      <dt>{{ stateLabel() }}</dt>
+      <dd>{{ state() || '—' }}</dd>
+    </div>
+    <div>
+      <dt>Latitude</dt>
+      <dd>{{ lat() ?? '—' }}</dd>
+    </div>
+    <div>
+      <dt>Longitude</dt>
+      <dd>{{ lng() ?? '—' }}</dd>
+    </div>
+  </dl>
+</section>
+<div class="details-actions">
+  @if (error()) {
+    <p class="details-error" role="alert">{{ error() }}</p>
+  }
+  @if (canEdit()) {
+    <button type="button" class="details-link" (click)="edit.emit()" [disabled]="editDisabled()">
+      <mat-icon>edit</mat-icon>
+      <span>Edit {{ type() }} details</span>
+    </button>
+  }
+</div>
