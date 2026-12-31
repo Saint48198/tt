@@ -53,6 +53,27 @@ export interface AttractionSuggestion {
   lng: number;
 }
 
+/**
+ * The attraction at which a photo was probably taken: one of our attractions, or one from
+ * the attraction lookup, which does not know the country.
+ */
+export type AttractionGuess = {
+  /** What the guess is based on: the attraction of other photos, or the place lookup */
+  source: 'photos' | 'location';
+} & (
+  | {
+      listed: {
+        id: number;
+        name: string;
+        country_id: number;
+        country_name: string;
+        states: { id: number; name: string }[];
+      };
+      found?: undefined;
+    }
+  | { found: AttractionSuggestion; listed?: undefined }
+);
+
 export interface AttractionSuggestionsResponse {
   suggestions: AttractionSuggestion[];
 }
@@ -64,6 +85,22 @@ export interface PlaceResponse {
   /** The matching country and state in our lists, or null */
   country_id: number | null;
   state_id: number | null;
+}
+
+/** The city in which a photo was probably taken: one of our cities, or one from the place lookup. */
+export interface CityGuess {
+  /** Set for one of our cities */
+  city_id?: number;
+  /** GeoNames id, set for a city that is not in our list */
+  place_id?: number;
+  name: string;
+  state?: string;
+  state_id?: number;
+  country: string;
+  /** Null if the country is not in our list */
+  country_id: number | null;
+  /** What the guess is based on: the city of other photos, or the place lookup */
+  source: 'photos' | 'location';
 }
 
 export interface CitySuggestionsResponse {

@@ -8,7 +8,7 @@ import { MatButtonHarness } from '@angular/material/button/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatTabGroupHarness } from '@angular/material/tabs/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { NEVER, Observable, of, throwError } from 'rxjs';
+import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { AttractionsService } from '../../services/attractions.service';
 import { CitiesService } from '../../services/cities.service';
@@ -62,6 +62,8 @@ const photo = {
   state_name: 'Oregon',
   country_id: 1,
   country_name: 'United States',
+  latitude: 41.15,
+  longitude: -8.61,
   tags: [],
   in_database: true,
 };
@@ -73,6 +75,8 @@ describe('Entity tab of the photo editor', () => {
   const addSuggestedCity = vi.fn();
   const addSuggestedAttraction = vi.fn();
   const findPlace = vi.fn();
+  const guessCity = vi.fn();
+  const guessAttraction = vi.fn();
   const suggestCities = vi.fn();
   const suggestAttractions = vi.fn();
   const close = vi.fn();
@@ -90,6 +94,8 @@ describe('Entity tab of the photo editor', () => {
     }
     suggestCities.mockReset().mockReturnValue(of([maine]));
     suggestAttractions.mockReset().mockReturnValue(of([tower]));
+    guessCity.mockReset();
+    guessAttraction.mockReset();
     updatePhoto.mockReturnValue(of({ message: '' }));
     addSuggestedCity.mockReturnValue(of({ id: 90 }));
     addSuggestedAttraction.mockReturnValue(of({ id: 91 }));
@@ -121,6 +127,8 @@ describe('Entity tab of the photo editor', () => {
             suggestCities,
             suggestAttractions,
             findPlace,
+            guessCity,
+            guessAttraction,
           },
         },
         { provide: WikidataService, useValue: { describe: (found: object[]) => of(found) } },
@@ -254,6 +262,143 @@ describe('Entity tab of the photo editor', () => {
     await input.clear();
     await save();
     expect(saved()).toMatchObject({ city_id: null });
+  });
+
+  describe('Guess city', () => {
+    const porto = { city_id: 41, name: 'Porto', country: 'Portugal', country_id: 2 };
+    const button = () =>
+      [...fixture.nativeElement.querySelectorAll('button')].find((b: HTMLButtonElement) =>
+        /Guess(ing…| city)/.test(b.textContent ?? '')
+      ) as HTMLButtonElement;
+    async function guess(answer: Observable<unknown>) {
+      guessCity.mockReturnValue(answer);
+      button().click();
+      await fixture.whenStable();
+    }
+
+    it('links the guessed city, with its country, and saves it with the photo', async () => {
+      await guess(of({ ...porto, source: 'photos' }));
+      expect(guessCity).toHaveBeenCalledWith(41.15, -8.61, 9);
+      expect(await (await field('city')).getValue()).toBe('Porto');
+      expect(text()).toContain('Guessed from photos nearby.');
+      expect(updatePhoto).not.toHaveBeenCalled();
+      await save();
+      expect(saved()).toMatchObject({ city_id: 41, country_id: 2, state_id: null });
+    });
+
+    it('adds a guessed city that is new when the photo is saved', async () => {
+      const { id: place_id, name, state, state_id, country, country_id } = maine;
+      await guess(of({ place_id, name, state, state_id, country, country_id, source: 'location' }));
+      expect(text()).toContain('Portland will be added to Cities when you save.');
+      await save();
+      expect(addSuggestedCity).toHaveBeenCalledWith({ place_id: 77 });
+      expect(saved()).toMatchObject({ city_id: 90, state_id: 8 });
+    });
+
+    it.each([
+      [404, 'No city found near this photo.'],
+      [502, 'City lookup is unavailable.'],
+    ])('keeps the city when the answer is %s', async (status, message) => {
+      await guess(throwError(() => ({ status })));
+      expect(text()).toContain(message);
+      expect(await (await field('city')).getValue()).toBe('Portland');
+      expect(button().disabled).toBe(false);
+    });
+
+    it('keeps the city when the guess is in a country that is not in the list', async () => {
+      await guess(of({ name: 'Poseidonis', country: 'Atlantis', country_id: null }));
+      expect(text()).toContain('Poseidonis, Atlantis: country not in list.');
+      expect(fixture.componentInstance.state.cityId()).toBe(40);
+    });
+
+    it('drops a guess that comes after a city was picked', async () => {
+      const answer = new Subject();
+      await guess(answer);
+      expect(button().disabled).toBe(true);
+      await pick('city', 'portland', /Maine/);
+      expect(button().disabled).toBe(false);
+      answer.next({ ...porto, source: 'photos' });
+      expect(await (await field('city')).getValue()).toBe('Portland');
+    });
+
+    it.each<[string, () => Observable<unknown>]>([
+      ['Guessed from photos nearby.', () => of({ ...porto, source: 'photos' })],
+      ['No city found near this photo.', () => throwError(() => ({ status: 404 }))],
+    ])('shows "%s" for three seconds', (message, answer) => {
+      vi.useFakeTimers();
+      try {
+        guessCity.mockImplementation(answer);
+        button().click();
+        fixture.detectChanges();
+        vi.advanceTimersByTime(2900);
+        fixture.detectChanges();
+        expect(text()).toContain(message);
+        vi.advanceTimersByTime(200);
+        fixture.detectChanges();
+        expect(text()).not.toContain(message);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('is disabled for a photo without a location', async () => {
+      fixture.componentInstance.state.latitude.set(null);
+      await fixture.whenStable();
+      expect(button().disabled).toBe(true);
+    });
+  });
+
+  describe('Guess attraction', () => {
+    const listed = {
+      id: 60,
+      name: 'Yellowstone National Park',
+      country_id: 1,
+      country_name: 'United States',
+      states: [{ id: 7, name: 'Oregon' }],
+    };
+    const link = () => field('attraction');
+    const button = () =>
+      fixture.nativeElement.querySelector('app-attraction-field .field-link') as HTMLButtonElement;
+    async function guess(answer: Observable<unknown>) {
+      guessAttraction.mockReturnValue(answer);
+      button().click();
+      await fixture.whenStable();
+    }
+
+    it('replaces the selected attraction with one of our attractions', async () => {
+      fixture.componentInstance.state.linkAttraction(50, 'Livraria Lello');
+      await guess(of({ listed, source: 'photos' }));
+      expect(guessAttraction).toHaveBeenCalledWith(41.15, -8.61, 9);
+      expect(await (await link()).getValue()).toBe('Yellowstone National Park');
+      expect(text()).toContain('Guessed from photos nearby.');
+      await save();
+      expect(saved()).toMatchObject({ attraction_id: 60, city_id: 40, country_id: 1 });
+    });
+
+    it('adds a guessed attraction that is new when the photo is saved', async () => {
+      await guess(of({ found: tower, source: 'location' }));
+      expect(text()).toContain('Belem Tower will be added to Attractions when you save.');
+      await save();
+      expect(addSuggestedAttraction).toHaveBeenCalledWith({ place_id: 'R1' });
+      expect(saved()).toMatchObject({ attraction_id: 91, country_id: 2, city_id: null });
+    });
+
+    it('keeps the attraction if none is found', async () => {
+      fixture.componentInstance.state.linkAttraction(50, 'Livraria Lello');
+      await guess(throwError(() => ({ status: 404 })));
+      expect(text()).toContain('No attraction found near this photo.');
+      expect(fixture.componentInstance.state.attractionId()).toBe(50);
+      expect(fixture.componentInstance.state.attractionProblem()).toBe('');
+    });
+
+    it('drops a guess that comes after the field was changed', async () => {
+      const answer = new Subject();
+      await guess(answer);
+      expect(button().disabled).toBe(true);
+      await pick('attraction', 'belem', /Belem Tower/);
+      answer.next({ listed, source: 'photos' });
+      expect(await (await link()).getValue()).toBe('Belem Tower');
+    });
   });
 
   it.each<[string, () => Observable<unknown>, string]>([

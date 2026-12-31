@@ -38,14 +38,16 @@
     }
   </mat-autocomplete>
   <mat-hint aria-live="polite">
-    @if (note()) {
-      {{ note() }}
+    @if (note() || hint()) {
+      {{ note() || hint() }}
     } @else if (status() === 'failed') {
       City lookup is unavailable. Only cities already in Cities are suggested.
     } @else if (status() === 'done' && options().length === 0) {
       No matching cities{{ areaName() ? ' in ' + areaName() : '' }}.
     }
   </mat-hint>
+  <!-- An action, shown below the field on the right -->
+  <mat-hint align="end"><ng-content /></mat-hint>
   @if (control().hasError('required')) {
     <mat-error>Required</mat-error>
   }

@@ -102,4 +102,45 @@ router.get('/api/geocode/place', requireUser, async (req: Request, res: Response
   }
 });
 
+/** Answers with the place where a photo was probably taken. The photo itself is not a clue. */
+const answerGuess =
+  (what: string, guess: (lat: number, lng: number, photoId?: number) => Promise<unknown>) =>
+  async (req: Request, res: Response) => {
+    const { lat, lng, photo_id } = req.query;
+    if (!hasCoordinates(lat, lng)) {
+      return res.status(400).json({ error: 'Latitude and longitude are required.' });
+    }
+    if (photo_id !== undefined && !/^[1-9]\d{0,8}$/.test(String(photo_id))) {
+      return res.status(400).json({ error: 'Invalid photo_id.' });
+    }
+
+    try {
+      const photoId = photo_id === undefined ? undefined : Number(photo_id);
+      const place = await guess(Number(lat), Number(lng), photoId);
+      if (!place) {
+        return res.status(404).json({ error: `No ${what} was found near this location.` });
+      }
+      return res.status(200).json(place);
+    } catch (error) {
+      console.error(`Guess of ${what} failed:`, error instanceof Error ? error.message : error);
+      return res.status(502).json({ error: `The ${what} lookup is unavailable right now.` });
+    }
+  };
+
+// GET /api/geocode/city-guess?lat=&lng=&photo_id=
+router.get(
+  '/api/geocode/city-guess',
+  requireUser,
+  answerGuess('city', (lat, lng, photoId) => geocodeService.guessCity(lat, lng, photoId))
+);
+
+// GET /api/geocode/attraction-guess?lat=&lng=&photo_id=
+router.get(
+  '/api/geocode/attraction-guess',
+  requireUser,
+  answerGuess('attraction', (lat, lng, photoId) =>
+    geocodeService.guessAttraction(lat, lng, photoId)
+  )
+);
+
 export default router;

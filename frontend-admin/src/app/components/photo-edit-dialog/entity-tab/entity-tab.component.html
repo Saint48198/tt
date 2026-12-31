@@ -5,9 +5,7 @@
     <input matInput [value]="state.countryName() || 'No country assigned'" disabled />
     <mat-icon matPrefix>public</mat-icon>
     <mat-hint align="end">
-      <button type="button" class="change-country-link" (click)="openChangeCountry()">
-        Change country
-      </button>
+      <button type="button" class="field-link" (click)="openChangeCountry()">Change country</button>
     </mat-hint>
   </mat-form-field>
 
@@ -20,11 +18,22 @@
     [countryId]="state.countryId()"
     [stateId]="state.stateId()"
     [areaName]="areaName()"
+    [hint]="cityGuess.note()"
     (focusin)="listsNeeded.next()"
     (picked)="onCityPicked($event)"
-    (typed)="state.typeCity()"
-    (removed)="state.unlinkCity()"
-  />
+    (typed)="onCityTyped()"
+    (removed)="onCityRemoved()"
+  >
+    <button
+      type="button"
+      class="field-link"
+      [disabled]="!hasLocation() || cityGuess.busy()"
+      [title]="hasLocation() ? '' : 'This photo has no location'"
+      (click)="guessCity()"
+    >
+      {{ cityGuess.busy() ? 'Guessing…' : 'Guess city' }}
+    </button>
+  </app-city-field>
 
   <!-- State / Province Combobox -->
   @if (allStatesCount() > 0 || state.stateId()) {
@@ -77,12 +86,22 @@
     [countryId]="state.countryId()"
     [stateId]="state.stateId()"
     [areaName]="areaName()"
-    [note]="attractionNote()"
+    [note]="attractionNote() || attractionGuess.note()"
     (focusin)="listsNeeded.next()"
     (picked)="onAttractionPicked($event)"
     (typed)="onAttractionTyped()"
     (removed)="onAttractionRemoved()"
-  />
+  >
+    <button
+      type="button"
+      class="field-link"
+      [disabled]="!hasLocation() || attractionGuess.busy()"
+      [title]="hasLocation() ? '' : 'This photo has no location'"
+      (click)="guessAttraction()"
+    >
+      {{ attractionGuess.busy() ? 'Guessing…' : 'Guess attraction' }}
+    </button>
+  </app-attraction-field>
 
   @if (state.newCity() || state.newAttraction()) {
     <p class="new-places" aria-live="polite">

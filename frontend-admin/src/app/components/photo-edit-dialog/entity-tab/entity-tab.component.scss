@@ -19,7 +19,7 @@
   vertical-align: middle;
 }
 
-.change-country-link {
+.field-link {
   font-size: 12px;
   color: var(--mat-sys-primary, #1976d2);
   cursor: pointer;
@@ -30,6 +30,12 @@
 
   &:hover {
     text-decoration: underline;
+  }
+
+  &:disabled {
+    color: #6b7280;
+    cursor: default;
+    text-decoration: none;
   }
 }
 

@@ -93,6 +93,8 @@ export class CityFieldComponent {
   /** The name of that country and state */
   readonly areaName = input('');
   readonly icon = input('');
+  /** Shown below the field */
+  readonly hint = input('');
 
   readonly picked = output<PickedCity>();
   /** The name was changed by typing */

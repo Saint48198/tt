@@ -398,3 +398,200 @@ describe('limited to a country or state', () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 });
+
+describe('city guess', () => {
+  const city = (id: number, name: string, lat: number | null, lng: number | null, more = {}) => ({
+    id,
+    name,
+    lat,
+    lng,
+    state_id: null,
+    state: null,
+    country_id: 1,
+    country: 'United States',
+    aliases: [],
+    ...more,
+  });
+  let near: object[];
+  let cities: object[];
+  let address: object;
+  let found: object[];
+
+  beforeEach(() => {
+    near = [];
+    cities = [];
+    address = { country_code: 'us' };
+    found = [];
+    const lists = (db.all as jest.Mock).getMockImplementation() as (sql: string) => object[];
+    (db.all as jest.Mock).mockImplementation(async (sql: string) =>
+      sql.includes('FROM photos') ? near : sql.includes('FROM cities c') ? cities : lists(sql)
+    );
+    lookup.mockImplementation(async (url: string) => ({
+      data: url.includes('nominatim') ? { address } : { results: found },
+    }));
+  });
+
+  const guess = async () => (await request('city-guess?lat=40&lng=-89&photo_id=9')).json();
+
+  it('takes the city of the nearest photo, without the photo itself or a lookup', async () => {
+    near = [city(5, 'Kauai', 22, -159, { state: 'Hawaii', state_id: 10 })];
+    expect(await guess()).toEqual({
+      city_id: 5,
+      name: 'Kauai',
+      state: 'Hawaii',
+      state_id: 10,
+      country: 'United States',
+      country_id: 1,
+      source: 'photos',
+    });
+    const sent = (db.all as jest.Mock).mock.calls.filter(([sql]) => sql.includes('FROM photos'));
+    expect(sent[sent.length - 1][1]).toEqual([40, -89, 9, 1]);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('finds one of our cities by its name or an alias, but not one far away', async () => {
+    address = { country_code: 'us', town: 'La Verkin' };
+    cities = [city(1, 'Elsewhere', 40.01, -89), city(2, 'Laverkín', 40.2, -89)];
+    expect(await guess()).toMatchObject({ city_id: 2, source: 'location' });
+    cities = [city(3, 'Big Town', 40.1, -89, { aliases: ['La Verkin'] })];
+    expect(await guess()).toMatchObject({ city_id: 3 });
+    cities = [city(4, 'La Verkin', 45, -89)];
+    expect((await request('city-guess?lat=40&lng=-89')).status).toBe(404);
+  });
+
+  it('offers a new city, unless the photo is in the middle of one of ours', async () => {
+    address = { country_code: 'us', city: 'Springfield Charter Township' };
+    found = [
+      place({ id: 1, latitude: 47 }),
+      place({ id: 2, latitude: 40.1, longitude: -89, admin1: 'Virginia' }),
+      place({ id: 3, name: 'Springfield Park', latitude: 40, longitude: -89 }),
+    ];
+    cities = [city(1, 'Nearby', 40.05, -89), city(2, 'Unknown location', null, null)];
+    expect(await guess()).toMatchObject({ place_id: 2, name: 'Springfield', state_id: 10 });
+    cities = [city(1, 'Nearby', 40.02, -89)];
+    expect(await guess()).toMatchObject({ city_id: 1 });
+  });
+
+  it('takes a city close by if the place has no name, and none in the wild', async () => {
+    cities = [city(1, 'Taos', 40.05, -89)];
+    expect(await guess()).toMatchObject({ city_id: 1 });
+    cities = [city(1, 'Taos', 40.3, -89)];
+    expect((await request('city-guess?lat=40&lng=-89')).status).toBe(404);
+  });
+
+  it('refuses bad input, and says when the lookup is down', async () => {
+    for (const query of ['lat=1', 'lat=x&lng=1', 'lat=1&lng=1&photo_id=x']) {
+      expect((await request(`city-guess?${query}`)).status).toBe(400);
+    }
+    jest.spyOn(console, 'error').mockImplementation();
+    lookup.mockRejectedValue(new Error('offline'));
+    expect((await request('city-guess?lat=40&lng=-89')).status).toBe(502);
+  });
+});
+
+describe('attraction guess', () => {
+  const park = (id: number, name: string, lat: number, more = {}) => ({
+    id,
+    name,
+    lat,
+    lng: -110,
+    country_id: 1,
+    country_name: 'United States',
+    country_code: 'US',
+    states: [{ id: 10, name: 'Virginia' }],
+    aliases: [],
+    ...more,
+  });
+  let near: object[];
+  let attractions: object[];
+  /** The borders of the attractions, by name: from this latitude to the next */
+  let borders: Record<string, [number, number]> | undefined;
+  let famous: object[];
+
+  beforeEach(() => {
+    process.env.OPEN_TRIP_MAP_KEY = 'test-key';
+    [near, attractions, borders, famous] = [[], [], {}, []];
+    (db.all as jest.Mock).mockImplementation(async (sql: string) =>
+      sql.includes('FROM photos') ? near : attractions
+    );
+    lookup.mockImplementation(async (url: string, { params }: { params: { q: string } }) => {
+      if (!url.includes('nominatim')) return { data: famous };
+      if (!borders) throw new Error('down');
+      if (!borders[params.q]) return { data: [{ lat: '44', lon: '-110' }] };
+      const [south, north] = borders[params.q];
+      const ring = [
+        [-111, south],
+        [-109, south],
+        [-109, north],
+        [-111, north],
+        [-111, south],
+      ];
+      const geojson = { type: 'Polygon', coordinates: [ring] };
+      return { data: [{ lat: '44', lon: '-110', geojson }] };
+    });
+  });
+
+  const ask = () => request('attraction-guess?lat=44&lng=-110&photo_id=9');
+  const guess = async () => (await ask()).json();
+
+  it('takes the attraction of the nearest photo, without a lookup', async () => {
+    near = [park(5, 'Old Town', 44)];
+    expect(await guess()).toEqual({
+      listed: {
+        id: 5,
+        name: 'Old Town',
+        country_id: 1,
+        country_name: 'United States',
+        states: [{ id: 10, name: 'Virginia' }],
+      },
+      source: 'photos',
+    });
+    expect((db.all as jest.Mock).mock.calls.slice(-1)[0][1]).toEqual([44, -110, 9, 2]);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it('finds the park around the photo, also far from its center, and remembers the borders', async () => {
+    attractions = [
+      park(1, 'Museum', 44.001),
+      park(2, 'Other Park', 44.3),
+      park(3, 'Big Park', 44.6),
+    ];
+    borders = { 'Other Park': [44.2, 44.4], 'Big Park': [43.9, 45] };
+    expect(await guess()).toMatchObject({ listed: { id: 3 }, source: 'location' });
+    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(await guess()).toMatchObject({ listed: { id: 3 } });
+    expect(lookup).toHaveBeenCalledTimes(3);
+  });
+
+  it('takes an attraction close by without known borders, and none far away', async () => {
+    attractions = [park(4, 'Small Museum', 44.005)];
+    expect(await guess()).toMatchObject({ listed: { id: 4 } });
+    attractions = [park(5, 'Distant Museum', 44.1)];
+    expect((await ask()).status).toBe(404);
+  });
+
+  it('offers a well-known attraction that is not in our list', async () => {
+    const at = (xid: string, name: string, rate: number, dist: number) => ({
+      xid,
+      name,
+      rate,
+      dist,
+      kinds: 'museums',
+      point: { lat: 44, lon: -110 },
+    });
+    famous = [at('N1', '', 7, 1), at('N2', 'Statue', 3, 5), at('N3', 'Great Museum', 7, 90)];
+    expect(await guess()).toMatchObject({ found: { id: 'N3' }, source: 'location' });
+    attractions = [park(8, 'Great Museum', 44.02)];
+    expect(await guess()).toMatchObject({ listed: { id: 8 } });
+  });
+
+  it('does without the park borders if it can, and otherwise says the lookup is down', async () => {
+    jest.spyOn(console, 'error').mockImplementation();
+    borders = undefined;
+    attractions = [park(6, 'Unreachable Park', 44.5)];
+    famous = [{ xid: 'N2', name: 'Statue', kinds: 'museums', point: { lat: 44, lon: -110 } }];
+    expect((await ask()).status).toBe(502);
+    attractions = [park(7, 'Unreachable Museum', 44.001)];
+    expect(await guess()).toMatchObject({ listed: { id: 7 } });
+  });
+});

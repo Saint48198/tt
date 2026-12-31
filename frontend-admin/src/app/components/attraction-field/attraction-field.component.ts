@@ -24,9 +24,11 @@ import { Attraction, AttractionSuggestion } from '../../interfaces';
 import { GeocodeService, SuggestionArea } from '../../services/geocode.service';
 import { WikidataService } from '../../services/wikidata.service';
 
+type ListedAttraction = Pick<Attraction, 'id' | 'name' | 'country_id' | 'country_name' | 'states'>;
+
 /** An attraction from our list, or from the lookup, which does not know the country. */
 export type PickedAttraction =
-  | { listed: Attraction; found?: undefined }
+  | { listed: ListedAttraction; found?: undefined }
   | { found: AttractionSuggestion; listed?: undefined };
 
 interface AttractionOption {

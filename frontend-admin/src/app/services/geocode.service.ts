@@ -9,8 +9,10 @@ export interface SuggestionArea {
 }
 
 import {
+  AttractionGuess,
   AttractionSuggestion,
   AttractionSuggestionsResponse,
+  CityGuess,
   CitySuggestion,
   CitySuggestionsResponse,
   ForwardGeocodeRequest,
@@ -77,6 +79,29 @@ export class GeocodeService {
    */
   findPlace(lat: number, lng: number): Observable<PlaceResponse> {
     return this.http.get<PlaceResponse>(`${this.apiUrl}/place`, { params: { lat, lng } });
+  }
+
+  /**
+   * Guess the city in which a photo was taken
+   */
+  guessCity(lat: number, lng: number, photoId?: number | null): Observable<CityGuess> {
+    return this.http.get<CityGuess>(`${this.apiUrl}/city-guess`, {
+      params: this.guessParams(lat, lng, photoId),
+    });
+  }
+
+  /**
+   * Guess the attraction at which a photo was taken
+   */
+  guessAttraction(lat: number, lng: number, photoId?: number | null): Observable<AttractionGuess> {
+    return this.http.get<AttractionGuess>(`${this.apiUrl}/attraction-guess`, {
+      params: this.guessParams(lat, lng, photoId),
+    });
+  }
+
+  private guessParams(lat: number, lng: number, photoId?: number | null): HttpParams {
+    const params = new HttpParams().set('lat', lat).set('lng', lng);
+    return photoId ? params.set('photo_id', photoId) : params;
   }
 
   /**

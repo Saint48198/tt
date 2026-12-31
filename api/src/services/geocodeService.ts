@@ -1,6 +1,13 @@
 import axios from 'axios';
-import type { AttractionSuggestion, CitySuggestion, PlaceResponse } from '@shared/types';
+import type {
+  AttractionGuess,
+  AttractionSuggestion,
+  CityGuess,
+  CitySuggestion,
+  PlaceResponse,
+} from '@shared/types';
 import { db } from '../db';
+import { distanceKm } from '../utils/coordinates';
 
 interface GeocodeReverseResult {
   city: string;
@@ -223,6 +230,99 @@ function toBorder(polygons: Polygon[]): Border {
   return { polygons, circles };
 }
 
+/** One of our cities, with its aliases */
+interface CityRow {
+  id: number;
+  name: string;
+  lat: number | null;
+  lng: number | null;
+  state_id: number | null;
+  state: string | null;
+  country_id: number;
+  country: string;
+  aliases: string[];
+}
+
+const CITY_COLUMNS = `
+  c.id, c.name, c.lat, c.lng, c.state_id, s.name AS state, c.country_id, co.name AS country,
+  ARRAY(SELECT alias FROM city_aliases WHERE city_id = c.id) AS aliases`;
+/** Distance in kilometers between a photo and the point ($1, $2) */
+const PHOTO_DISTANCE = `
+  CROSS JOIN LATERAL (
+    SELECT 111.2 * SQRT(
+      POWER(p.latitude - $1::float8, 2) +
+      POWER((p.longitude - $2::float8) * COS(RADIANS($1::float8)), 2)
+    ) AS km
+  ) distance`;
+const CITY_JOINS = `
+  JOIN countries co ON co.id = c.country_id
+  LEFT JOIN states s ON s.id = c.state_id`;
+
+const toGuess = (city: CityRow, source: CityGuess['source']): CityGuess => ({
+  city_id: city.id,
+  name: city.name,
+  state: city.state ?? undefined,
+  state_id: city.state_id ?? undefined,
+  country: city.country,
+  country_id: city.country_id,
+  source,
+});
+
+// How far a photo can be from what the guess is based on, in kilometers
+const NEAR_PHOTO_KM = 1;
+const IN_CITY_KM = 3;
+const NEAR_CITY_KM = 10;
+/** The center of a city with the right name can be far away, as on Maui. */
+const SAME_NAME_KM = 50;
+
+/** A new city is only offered if it is close, because the same name can also be another place. */
+const NEW_CITY_KM = 15;
+
+/** "Glen Arbor Township" is the area around Glen Arbor. */
+const withoutTownship = (name: string) => name.replace(/( charter)? township$/i, '');
+
+/** "La Verkin" and "LaVerkin" are the same name. */
+const letters = (name: string) => plainText(name).replace(/[^\p{L}\p{N}]/gu, '');
+
+/** One of our attractions, with its aliases */
+interface AttractionRow {
+  id: number;
+  name: string;
+  lat: number;
+  lng: number;
+  country_id: number;
+  country_name: string;
+  country_code: string;
+  states: { id: number; name: string }[];
+  aliases: string[];
+}
+
+const ATTRACTION_COLUMNS = `
+  a.id, a.name, a.lat, a.lng, a.country_id, co.name AS country_name,
+  co.abbreviation AS country_code,
+  ARRAY(SELECT alias FROM attraction_aliases WHERE attraction_id = a.id) AS aliases,
+  COALESCE(
+    (SELECT json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY s.name)
+     FROM attraction_state_assignments x JOIN states s ON s.id = x.state_id
+     WHERE x.attraction_id = a.id),
+    '[]'
+  ) AS states`;
+
+const toAttractionGuess = (
+  { id, name, country_id, country_name, states }: AttractionRow,
+  source: AttractionGuess['source']
+): AttractionGuess => ({ listed: { id, name, country_id, country_name, states }, source });
+
+// How far a photo can be from what the guess of an attraction is based on, in kilometers.
+// Attractions such as parks are larger than most cities.
+const NEAR_ATTRACTION_PHOTO_KM = 2;
+const AT_ATTRACTION_KM = 1;
+const AT_NEW_ATTRACTION_KM = 0.3;
+/** The point of a large park can be more than 100 km from a photo taken in it. */
+const SAME_ATTRACTION_KM = 200;
+/** Each takes a lookup of about a second the first time. */
+const MAX_BORDERS_CHECKED = 4;
+
 const PUERTO_RICO = 'Puerto Rico';
 
 const regionNames = new Intl.DisplayNames('en', { type: 'region' });
@@ -236,10 +336,12 @@ class GeocodeService {
   private readonly citySearchUrl = 'https://geocoding-api.open-meteo.com/v1/search';
   private readonly cityByIdUrl = 'https://geocoding-api.open-meteo.com/v1/get';
   private readonly attractionSearchUrl = 'https://api.opentripmap.com/0.1/en/places/autosuggest';
+  private readonly attractionsNearUrl = 'https://api.opentripmap.com/0.1/en/places/radius';
   private readonly attractionByIdUrl = 'https://api.opentripmap.com/0.1/en/places/xid';
   private readonly userAgent = 'TripTracker/1.0';
-  /** Borders by area. They hardly change, and Nominatim asks not to repeat lookups. */
+  /** Borders by area or attraction. They hardly change, and Nominatim asks not to repeat lookups. */
   private readonly borders = new Map<string, Promise<Border>>();
+  private nextBorderLookup = 0;
 
   private constructor() {
     // Private constructor prevents direct instantiation
@@ -359,18 +461,14 @@ class GeocodeService {
           : [area.country.abbreviation];
     const responses = await Promise.all(
       codes.map((countryCode) =>
-        axios.get<{ results?: OpenMeteoPlace[] }>(this.citySearchUrl, {
-          // Ask for more than we show, because airports, parks and the like are dropped,
-          // and so are the cities of other states.
-          params: { name: query, count: area?.state ? 100 : 30, language: 'en', countryCode },
-          headers: { 'User-Agent': this.userAgent },
-          timeout: 5000,
-        })
+        // Ask for more than we show, because airports, parks and the like are dropped,
+        // and so are the cities of other states.
+        this.searchCities(query, area?.state ? 100 : 30, countryCode)
       )
     );
 
     const places = new Map<string, OpenMeteoPlace>();
-    for (const place of responses.flatMap(({ data }) => data.results ?? [])) {
+    for (const place of responses.flat()) {
       // The same place can be listed twice.
       const key = [place.name, place.admin2, place.admin1, place.country_code].join('|');
       if (isCity(place.feature_code) && place.country_code && !places.has(key)) {
@@ -443,10 +541,15 @@ class GeocodeService {
   }
 
   private getBorder(area: Area): Promise<Border> {
-    const key = `${area.country.id}|${area.state?.id ?? ''}`;
+    return this.remember(`${area.country.id}|${area.state?.id ?? ''}`, () =>
+      this.lookUpBorder(area)
+    );
+  }
+
+  private remember(key: string, lookUp: () => Promise<Border>): Promise<Border> {
     let border = this.borders.get(key);
     if (!border) {
-      border = this.lookUpBorder(area);
+      border = lookUp();
       this.borders.set(key, border);
       // Try again the next time.
       border.catch(() => this.borders.delete(key));
@@ -517,22 +620,8 @@ class GeocodeService {
    * Find the country and state of a point. Undefined if it is not in a country, such as at sea.
    */
   public async findPlace(lat: number, lng: number): Promise<PlaceResponse | undefined> {
-    const lookUp = () =>
-      axios.get<{ address?: { country_code?: string; country?: string; state?: string } }>(
-        `${this.nominatimUrl}/reverse`,
-        {
-          // Zoom 10 is precise enough for the state.
-          params: { lat, lon: lng, format: 'json', addressdetails: 1, zoom: 10 },
-          headers: { 'User-Agent': this.userAgent, 'Accept-Language': 'en' },
-          timeout: 5000,
-        }
-      );
-    // Try once more after a passing failure. Nominatim allows one request a second.
-    const { data } = await lookUp().catch(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      return lookUp();
-    });
-    const address = data.address;
+    // Zoom 10 is precise enough for the state.
+    const address = await this.lookUpAddress(lat, lng, 10);
     if (!address?.country_code) return undefined;
     const code = address.country_code.toUpperCase();
     const [place] = await this.matchLists([
@@ -540,6 +629,241 @@ class GeocodeService {
     ]);
     const { country, state, country_id, state_id } = place;
     return { country, state, country_id, state_id };
+  }
+
+  /**
+   * Guess the city in which a photo was taken. Undefined if there is none nearby, such as in
+   * a national park. The photo itself is left out, because its city can be wrong.
+   */
+  public async guessCity(
+    lat: number,
+    lng: number,
+    photoId?: number
+  ): Promise<CityGuess | undefined> {
+    // The city chosen for a photo taken nearby is the surest: it also covers islands, and
+    // cities for which the lookup gives the name of a district.
+    const [filed] = await db.all<CityRow>(
+      `SELECT ${CITY_COLUMNS}
+       FROM photos p
+       JOIN cities c ON c.id = p.city_id AND c.disabled_date IS NULL
+       ${CITY_JOINS}
+       ${PHOTO_DISTANCE}
+       WHERE p.disabled_date IS NULL AND p.id IS DISTINCT FROM $3::int AND km <= $4
+       ORDER BY km, p.id
+       LIMIT 1`,
+      [lat, lng, photoId ?? null, NEAR_PHOTO_KM]
+    );
+    if (filed) return toGuess(filed, 'photos');
+
+    // Zoom 14 is precise enough for a village.
+    const address = await this.lookUpAddress(lat, lng, 14);
+    if (!address?.country_code) return undefined;
+    const isPuertoRico = address.country_code === 'pr';
+    const code = address.country_code.toUpperCase();
+    const names = [address.city, address.town, address.village, address.municipality]
+      .filter((name): name is string => !!name)
+      .map(withoutTownship);
+
+    const rows = await db.all<CityRow>(
+      `SELECT ${CITY_COLUMNS}
+       FROM cities c
+       ${CITY_JOINS}
+       WHERE c.disabled_date IS NULL AND co.abbreviation = $1`,
+      [isPuertoRico ? 'US' : code]
+    );
+    const nearest = rows
+      .filter((city) => city.lat !== null && city.lng !== null)
+      .map((city) => ({ city, km: distanceKm(lat, lng, Number(city.lat), Number(city.lng)) }))
+      .sort((a, b) => a.km - b.km);
+
+    for (const name of names) {
+      const same = nearest.find(
+        ({ city, km }) =>
+          km <= SAME_NAME_KM &&
+          [city.name, ...city.aliases].some((known) => letters(known) === letters(name))
+      );
+      if (same) return toGuess(same.city, 'location');
+    }
+    if (nearest[0]?.km <= IN_CITY_KM) return toGuess(nearest[0].city, 'location');
+
+    for (const name of names) {
+      const found = (await this.searchCities(name, 30, code))
+        .filter((place) => isCity(place.feature_code) && letters(place.name) === letters(name))
+        .map((place) => ({ place, km: distanceKm(lat, lng, place.latitude, place.longitude) }))
+        .filter(({ km }) => km <= NEW_CITY_KM)
+        .sort((a, b) => a.km - b.km);
+      if (found.length > 0) {
+        const [city] = await this.toSuggestions([found[0].place]);
+        return {
+          place_id: city.id,
+          name: city.name,
+          state: city.state,
+          state_id: city.state_id ?? undefined,
+          country: city.country,
+          country_id: city.country_id,
+          source: 'location',
+        };
+      }
+    }
+    return nearest[0]?.km <= NEAR_CITY_KM ? toGuess(nearest[0].city, 'location') : undefined;
+  }
+
+  /**
+   * Guess the attraction at which a photo was taken. Undefined if there is none nearby. The
+   * photo itself is left out, because its attraction can be wrong.
+   */
+  public async guessAttraction(
+    lat: number,
+    lng: number,
+    photoId?: number
+  ): Promise<AttractionGuess | undefined> {
+    // The surest, because it is how the photos are filed: at an old town as a whole, for
+    // example, and not at each sight in it.
+    const [filed] = await db.all<AttractionRow>(
+      `SELECT ${ATTRACTION_COLUMNS}
+       FROM photos p
+       JOIN attractions a ON a.id = p.attraction_id AND a.disabled_date IS NULL
+       JOIN countries co ON co.id = a.country_id
+       ${PHOTO_DISTANCE}
+       WHERE p.disabled_date IS NULL AND p.id IS DISTINCT FROM $3::int AND km <= $4
+       ORDER BY km, p.id
+       LIMIT 1`,
+      [lat, lng, photoId ?? null, NEAR_ATTRACTION_PHOTO_KM]
+    );
+    if (filed) return toAttractionGuess(filed, 'photos');
+
+    const rows = await db.all<AttractionRow>(
+      `SELECT ${ATTRACTION_COLUMNS}
+       FROM attractions a
+       JOIN countries co ON co.id = a.country_id
+       WHERE a.disabled_date IS NULL`
+    );
+    const nearest = rows
+      .map((row) => ({ row, km: distanceKm(lat, lng, row.lat, row.lng) }))
+      .filter(({ km }) => km <= SAME_ATTRACTION_KM)
+      .sort((a, b) => a.km - b.km);
+
+    let failure: unknown;
+    for (const { row } of nearest.slice(0, MAX_BORDERS_CHECKED)) {
+      try {
+        if (isWithin(await this.getAttractionBorder(row), lat, lng)) {
+          return toAttractionGuess(row, 'location');
+        }
+      } catch (error) {
+        failure = error;
+        break;
+      }
+    }
+    if (nearest[0]?.km <= AT_ATTRACTION_KM) return toAttractionGuess(nearest[0].row, 'location');
+
+    // A new attraction could be within one of ours, so it is not offered without the borders.
+    if (failure) throw failure;
+
+    const place = await this.famousPlaceAt(lat, lng);
+    if (place) {
+      const listed = nearest.find(({ row }) =>
+        [row.name, ...row.aliases].some((name) => letters(name) === letters(place.name))
+      );
+      return listed
+        ? toAttractionGuess(listed.row, 'location')
+        : { found: toAttraction(place), source: 'location' };
+    }
+    return undefined;
+  }
+
+  /** The borders of one of our attractions. It has no polygons if they are not known. */
+  private getAttractionBorder(attraction: AttractionRow): Promise<Border> {
+    return this.remember(`attraction|${attraction.id}|${attraction.name}`, async () => {
+      // Nominatim allows one request a second.
+      const wait = this.nextBorderLookup - Date.now();
+      this.nextBorderLookup = Math.max(Date.now(), this.nextBorderLookup) + 1000;
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      const { data } = await axios.get<
+        { lat: string; lon: string; geojson?: { type: string; coordinates: unknown } }[]
+      >(`${this.nominatimUrl}/search`, {
+        params: {
+          q: attraction.name,
+          countrycodes: attraction.country_code.toLowerCase(),
+          format: 'jsonv2',
+          limit: 5,
+          polygon_geojson: 1,
+          polygon_threshold: 0.002,
+        },
+        headers: { 'User-Agent': this.userAgent, 'Accept-Language': 'en' },
+        timeout: 5000,
+      });
+      const polygons = data
+        .filter(
+          ({ lat, lon }) =>
+            distanceKm(attraction.lat, attraction.lng, Number(lat), Number(lon)) <=
+            SAME_ATTRACTION_KM
+        )
+        .flatMap(({ geojson }) =>
+          geojson?.type === 'Polygon'
+            ? [geojson.coordinates as Polygon]
+            : geojson?.type === 'MultiPolygon'
+              ? (geojson.coordinates as Polygon[])
+              : []
+        );
+      return toBorder(polygons);
+    });
+  }
+
+  /** The most popular well-known attraction right at the point */
+  private async famousPlaceAt(lat: number, lng: number): Promise<OpenTripMapPlace | undefined> {
+    const { data } = await axios.get<(OpenTripMapPlace & { dist?: number })[]>(
+      this.attractionsNearUrl,
+      {
+        params: {
+          lat,
+          lon: lng,
+          radius: AT_NEW_ATTRACTION_KM * 1000,
+          kinds: ATTRACTION_KINDS,
+          rate: 3,
+          format: 'json',
+          limit: 50,
+          apikey: openTripMapKey(),
+        },
+        headers: { 'User-Agent': this.userAgent },
+        timeout: 10_000,
+      }
+    );
+    return data
+      .filter(({ name }) => name)
+      .sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0) || (a.dist ?? 0) - (b.dist ?? 0))[0];
+  }
+
+  private async searchCities(
+    name: string,
+    count: number,
+    countryCode?: string
+  ): Promise<OpenMeteoPlace[]> {
+    const { data } = await axios.get<{ results?: OpenMeteoPlace[] }>(this.citySearchUrl, {
+      params: { name, count, language: 'en', countryCode },
+      headers: { 'User-Agent': this.userAgent },
+      timeout: 5000,
+    });
+    return data.results ?? [];
+  }
+
+  /** The address of a point. A higher zoom gives more detail. */
+  private async lookUpAddress(
+    lat: number,
+    lng: number,
+    zoom: number
+  ): Promise<Record<string, string | undefined> | undefined> {
+    const lookUp = () =>
+      axios.get<{ address?: Record<string, string> }>(`${this.nominatimUrl}/reverse`, {
+        params: { lat, lon: lng, format: 'json', addressdetails: 1, zoom },
+        headers: { 'User-Agent': this.userAgent, 'Accept-Language': 'en' },
+        timeout: 5000,
+      });
+    // Try once more after a passing failure. Nominatim allows one request a second.
+    const { data } = await lookUp().catch(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return lookUp();
+    });
+    return data.address;
   }
 
   /** Puts places in our own terms, with the matching country and state in our lists. */

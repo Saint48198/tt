@@ -8,7 +8,17 @@ import {
   OnInit,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { EMPTY, Subject, catchError, exhaustMap, forkJoin, map, switchMap, take } from 'rxjs';
+import {
+  EMPTY,
+  Subject,
+  catchError,
+  exhaustMap,
+  forkJoin,
+  map,
+  switchMap,
+  take,
+  timer,
+} from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -19,7 +29,13 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { Attraction, AttractionSuggestion, City } from '../../../interfaces';
+import {
+  Attraction,
+  AttractionGuess,
+  AttractionSuggestion,
+  City,
+  CityGuess,
+} from '../../../interfaces';
 import { CitiesService } from '../../../services/cities.service';
 import { AttractionsService } from '../../../services/attractions.service';
 import { GeocodeService } from '../../../services/geocode.service';
@@ -30,6 +46,7 @@ import {
 } from '../../attraction-field/attraction-field.component';
 import { CityFieldComponent, PickedCity } from '../../city-field/city-field.component';
 import { PhotoEditStateService } from '../photo-edit-state.service';
+import { PlaceGuess } from './place-guess';
 import {
   ChangeCountryDialogComponent,
   ChangeCountryDialogResult,
@@ -86,6 +103,19 @@ export class EntityTabComponent implements OnInit {
   /** An attraction from the lookup, of which the country has to be found. Null drops it. */
   private readonly attractionFound = new Subject<AttractionSuggestion | null>();
   readonly attractionNote = signal('');
+
+  readonly cityGuess = new PlaceGuess<CityGuess>('city', (city) => {
+    if (city.country_id === null) return `${city.name}, ${city.country}: country not in list.`;
+    this.linkPicked(city);
+    return '';
+  });
+  readonly attractionGuess = new PlaceGuess<AttractionGuess>('attraction', (guess) => {
+    this.linkPickedAttraction(guess);
+    return '';
+  });
+  readonly hasLocation = computed(
+    () => this.state.latitude() !== null && this.state.longitude() !== null
+  );
 
   // State combobox
   stateInputValue = signal('');
@@ -189,7 +219,32 @@ export class EntityTabComponent implements OnInit {
   }
 
   // ── City ──
+  guessCity(): void {
+    const { lat, lng, id } = this.photoPoint();
+    if (lat === null || lng === null) return;
+    this.cityGuess.start(this.geocodeService.guessCity(lat, lng, id));
+  }
+
+  private photoPoint() {
+    return { lat: this.state.latitude(), lng: this.state.longitude(), id: this.state.photo().id };
+  }
+
+  onCityTyped(): void {
+    this.cityGuess.drop();
+    this.state.typeCity();
+  }
+
+  onCityRemoved(): void {
+    this.cityGuess.drop();
+    this.state.unlinkCity();
+  }
+
   onCityPicked(city: PickedCity): void {
+    this.cityGuess.drop();
+    this.linkPicked(city);
+  }
+
+  private linkPicked(city: PickedCity): void {
     if (city.country_id === null) {
       this.state.unlinkCity(
         `${city.country} is not in the countries list, so ${city.name} cannot be linked.`
@@ -223,7 +278,7 @@ export class EntityTabComponent implements OnInit {
     const { cityName, attractionName } = this.state;
     const other = picked === 'city' ? attractionName.value : cityName.value;
     if (picked === 'city') this.onAttractionRemoved();
-    else this.state.unlinkCity();
+    else this.onCityRemoved();
     const cleared = other ? ` ${other} was cleared, because it is in another country.` : '';
     this.snackBar.open(`Country changed to ${countryName}.${cleared}`, 'Close', {
       duration: 6000,
@@ -255,7 +310,18 @@ export class EntityTabComponent implements OnInit {
   displayStateFn = (option: EntityOption): string => option?.name ?? '';
 
   // ── Attraction ──
-  onAttractionPicked({ listed, found }: PickedAttraction): void {
+  guessAttraction(): void {
+    const { lat, lng, id } = this.photoPoint();
+    if (lat === null || lng === null) return;
+    this.attractionGuess.start(this.geocodeService.guessAttraction(lat, lng, id));
+  }
+
+  onAttractionPicked(picked: PickedAttraction): void {
+    this.attractionGuess.drop();
+    this.linkPickedAttraction(picked);
+  }
+
+  private linkPickedAttraction({ listed, found }: PickedAttraction): void {
     this.attractionFound.next(found ?? null);
     if (!listed) return;
     this.attractionNote.set('');
@@ -278,6 +344,7 @@ export class EntityTabComponent implements OnInit {
   }
 
   private dropAttractionLookup(): void {
+    this.attractionGuess.drop();
     this.attractionFound.next(null);
     this.attractionNote.set('');
   }
@@ -301,7 +368,7 @@ export class EntityTabComponent implements OnInit {
           this.state.countryId.set(result.countryId);
           this.state.countryName.set(result.countryName);
           // The city, attraction and state belong to the previous country
-          this.state.unlinkCity();
+          this.onCityRemoved();
           this.onAttractionRemoved();
           this.clearState();
           this.loadStates();
