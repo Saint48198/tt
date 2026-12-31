@@ -1,0 +1,47 @@
+<mat-form-field appearance="outline">
+  <mat-label>Attraction</mat-label>
+  <mat-icon matIconPrefix>attractions</mat-icon>
+  <input
+    #attractionInput
+    matInput
+    [formControl]="control()"
+    placeholder="Type to search attractions..."
+    autocomplete="off"
+    [matAutocomplete]="attractionAuto"
+    (input)="onTyped(attractionInput.value)"
+  />
+  @if (status() === 'loading') {
+    <mat-spinner matSuffix diameter="20" class="lookup-spinner"></mat-spinner>
+  } @else if (control().value) {
+    <button
+      matIconSuffix
+      mat-icon-button
+      type="button"
+      aria-label="Remove attraction"
+      (click)="remove()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  }
+  <mat-autocomplete
+    #attractionAuto="matAutocomplete"
+    [displayWith]="displayAttraction"
+    (optionSelected)="onSelected($event)"
+  >
+    @for (option of options(); track $index) {
+      <mat-option [value]="option">
+        {{ option.name }}
+        <span class="attraction-detail">{{ option.detail }}</span>
+      </mat-option>
+    }
+  </mat-autocomplete>
+  <mat-hint aria-live="polite">
+    @if (note()) {
+      {{ note() }}
+    } @else if (status() === 'failed') {
+      Attraction lookup is unavailable. Only attractions already in Attractions are suggested.
+    } @else if (status() === 'done' && options().length === 0) {
+      No matching attractions{{ areaName() ? ' in ' + areaName() : '' }}.
+    }
+  </mat-hint>
+</mat-form-field>

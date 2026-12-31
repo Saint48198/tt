@@ -1,0 +1,48 @@
+<mat-form-field appearance="outline" subscriptSizing="dynamic">
+  <mat-label>{{ label() }}</mat-label>
+  <input
+    #box
+    matInput
+    type="text"
+    placeholder="All"
+    autocomplete="off"
+    [value]="text()"
+    [disabled]="disabled()"
+    [matAutocomplete]="list"
+    (focus)="box.select()"
+    (blur)="list.isOpen || onClosed()"
+    (input)="typed.set(box.value)"
+  />
+  @if (loading()) {
+    <mat-spinner matSuffix diameter="18" class="loading-spinner"></mat-spinner>
+  } @else if (value() !== null && !disabled()) {
+    <button
+      matIconSuffix
+      mat-icon-button
+      type="button"
+      [attr.aria-label]="'Clear ' + label() + ' filter'"
+      (click)="choose(null); $event.stopPropagation()"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  } @else {
+    <mat-icon matIconSuffix>arrow_drop_down</mat-icon>
+  }
+  <mat-autocomplete
+    #list="matAutocomplete"
+    hideSingleSelectionIndicator
+    [autoActiveFirstOption]="!!typed()"
+    [displayWith]="displayName"
+    (optionSelected)="onSelected($event)"
+    (closed)="onClosed()"
+  >
+    @if (!typed()) {
+      <mat-option [value]="null">All</mat-option>
+    }
+    @for (option of matches(); track option.id) {
+      <mat-option [value]="option">{{ option.name }}</mat-option>
+    } @empty {
+      <mat-option disabled>No matches</mat-option>
+    }
+  </mat-autocomplete>
+</mat-form-field>

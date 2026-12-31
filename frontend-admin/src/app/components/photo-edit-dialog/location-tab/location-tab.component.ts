@@ -231,7 +231,7 @@ export class LocationTabComponent implements AfterViewInit, OnDestroy {
   }
 
   assignCity(city: City): void {
-    this.state.cityId.set(city.id);
+    this.state.linkCity(city.id, city.name);
     if (city.state_id != null) {
       this.state.stateId.set(city.state_id);
     }

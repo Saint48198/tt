@@ -1,5 +1,15 @@
 import { computed, Injectable, signal } from '@angular/core';
+import { FormControl } from '@angular/forms';
 import { AdminPhoto } from '../../interfaces';
+
+/** A picked place that is not in our list yet. It is added when the photo is saved. */
+export interface NewPlace<Id> {
+  place_id: Id;
+  name: string;
+}
+
+const PICK_CITY = 'Pick the city from the list, or clear the City field.';
+const PICK_ATTRACTION = 'Pick the attraction from the list, or clear the Attraction field.';
 
 /**
  * Shared state service for the photo-edit-dialog and its sub-components.
@@ -26,6 +36,15 @@ export class PhotoEditStateService {
   readonly countryId = signal<number | null>(null);
   readonly countryName = signal<string>('');
 
+  // ── Entity type-aheads ──
+  readonly cityName = new FormControl<string | null>('');
+  readonly attractionName = new FormControl<string | null>('');
+  readonly newCity = signal<NewPlace<number> | null>(null);
+  readonly newAttraction = signal<NewPlace<string> | null>(null);
+  /** Why the text in a field is not linked to the photo. The photo cannot be saved like that. */
+  readonly cityProblem = signal('');
+  readonly attractionProblem = signal('');
+
   // ── Saving state ──
   readonly saving = signal(false);
 
@@ -41,6 +60,10 @@ export class PhotoEditStateService {
 
   readonly hasChanges = computed(
     () =>
+      this.newCity() !== null ||
+      this.newAttraction() !== null ||
+      this.cityProblem() !== '' ||
+      this.attractionProblem() !== '' ||
       this.caption() !== this.initialCaption ||
       JSON.stringify([...this.tags()].sort()) !== JSON.stringify([...this.initialTags].sort()) ||
       this.latitude() !== this.initialLatitude ||
@@ -50,6 +73,56 @@ export class PhotoEditStateService {
       this.stateId() !== this.initialStateId ||
       this.countryId() !== this.initialCountryId
   );
+
+  /** Link a city of our list */
+  linkCity(id: number, name: string): void {
+    this.unlinkCity();
+    this.cityId.set(id);
+    this.cityName.setValue(name);
+  }
+
+  linkNewCity(city: NewPlace<number>): void {
+    this.unlinkCity();
+    this.newCity.set(city);
+    this.cityName.setValue(city.name);
+  }
+
+  /** The text stays if there is a problem with it, so that it can be corrected. */
+  unlinkCity(problem = ''): void {
+    this.cityId.set(null);
+    this.newCity.set(null);
+    this.cityProblem.set(problem);
+    if (!problem) this.cityName.setValue('');
+  }
+
+  /** The city was typed, not picked */
+  typeCity(): void {
+    this.unlinkCity(this.cityName.value?.trim() ? PICK_CITY : '');
+  }
+
+  /** Link an attraction of our list */
+  linkAttraction(id: number, name: string): void {
+    this.unlinkAttraction();
+    this.attractionId.set(id);
+    this.attractionName.setValue(name);
+  }
+
+  linkNewAttraction(attraction: NewPlace<string>): void {
+    this.unlinkAttraction();
+    this.newAttraction.set(attraction);
+    this.attractionName.setValue(attraction.name);
+  }
+
+  unlinkAttraction(problem = ''): void {
+    this.attractionId.set(null);
+    this.newAttraction.set(null);
+    this.attractionProblem.set(problem);
+    if (!problem) this.attractionName.setValue('');
+  }
+
+  typeAttraction(): void {
+    this.unlinkAttraction(this.attractionName.value?.trim() ? PICK_ATTRACTION : '');
+  }
 
   /**
    * Initialize the state from an AdminPhoto object.
@@ -65,6 +138,8 @@ export class PhotoEditStateService {
     this.stateId.set(photo.state_id ?? null);
     this.countryId.set(photo.country_id ?? null);
     this.countryName.set(photo.country_name || '');
+    this.cityName.setValue(photo.city_name || '');
+    this.attractionName.setValue(photo.attraction_name || '');
 
     // Store initial snapshot for dirty checking
     this.initialCaption = photo.caption || '';

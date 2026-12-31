@@ -86,7 +86,7 @@ async function addSuggestedCity(req: Request, res: Response) {
     return res.status(201).json({ message: 'City added successfully.', id });
   } catch (error) {
     if (error instanceof DuplicateCityError) {
-      return res.status(409).json({ error: error.message, code: error.code });
+      return res.status(409).json({ error: error.message, code: error.code, id: error.id });
     }
     console.error('Failed to add city:', error);
     return res.status(500).json({ error: 'Failed to add city' });
@@ -95,7 +95,9 @@ async function addSuggestedCity(req: Request, res: Response) {
 
 // POST /api/cities
 router.post('/api/cities', requireUser, async (req: Request, res: Response) => {
-  if (!isAdmin(res.locals.actor)) return addSuggestedCity(req, res);
+  if (!isAdmin(res.locals.actor) || req.body.place_id !== undefined) {
+    return addSuggestedCity(req, res);
+  }
 
   const { name, lat, lng, state_id, country_id, last_visited, wiki_term } = req.body;
 

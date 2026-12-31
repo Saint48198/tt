@@ -55,6 +55,8 @@ interface OpenTripMapPlace {
 const ATTRACTION_KINDS = 'interesting_places,amusements,stadiums';
 // Half the Earth's circumference, so that the search covers the whole world
 const WORLD_RADIUS_M = 20_040_000;
+const METERS_PER_DEGREE = WORLD_RADIUS_M / 180;
+const WORLD: Circle = { lat: 0, lng: 0, radius: 180 };
 
 function openTripMapKey(): string {
   const key = process.env.OPEN_TRIP_MAP_KEY?.trim();
@@ -142,6 +144,87 @@ function findState(states: StateRow[], name = ''): StateRow | undefined {
   );
 }
 
+/** A country in our lists, or one of its states, to which suggestions are limited */
+export interface Area {
+  country: { id: number; name: string; abbreviation: string };
+  state?: { id: number; name: string };
+}
+
+/** One ring of points as [longitude, latitude] */
+type Ring = [number, number][];
+/** The first ring of a polygon is its outline, and the others are holes. */
+type Polygon = Ring[];
+
+interface Circle {
+  lat: number;
+  lng: number;
+  /** In degrees. OpenTripMap counts a degree of longitude as 111 km everywhere. */
+  radius: number;
+}
+
+/** The borders of an area, and circles that together cover it */
+interface Border {
+  polygons: Polygon[];
+  circles: Circle[];
+}
+
+/** Whether the point is within the ring: a line from it to the east crosses the ring an odd number of times. */
+function isInRing(ring: Ring, lat: number, lng: number): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [x1, y1] = ring[i];
+    const [x2, y2] = ring[j];
+    if (y1 > lat !== y2 > lat && lng < ((x2 - x1) * (lat - y1)) / (y2 - y1) + x1) inside = !inside;
+  }
+  return inside;
+}
+
+const isWithin = ({ polygons }: Border, lat: number, lng: number) =>
+  polygons.some(
+    ([outline, ...holes]) =>
+      isInRing(outline, lat, lng) && !holes.some((hole) => isInRing(hole, lat, lng))
+  );
+
+/** Distance in degrees to the farthest point of the ring */
+const reach = ({ lat, lng }: Circle, ring: Ring) =>
+  ring.reduce((max, [x, y]) => Math.max(max, Math.hypot(x - lng, y - lat)), 0);
+
+const MAX_PARTS = 3;
+
+/**
+ * A search returns at most 100 matches, so one circle around a country with parts far away
+ * would mostly find places in other countries. Such parts get their own circle.
+ */
+function toBorder(polygons: Polygon[]): Border {
+  const parts = polygons
+    .map(([ring]) => {
+      const lngs = ring.map(([lng]) => lng);
+      const lats = ring.map(([, lat]) => lat);
+      const [west, east] = [Math.min(...lngs), Math.max(...lngs)];
+      const [south, north] = [Math.min(...lats), Math.max(...lats)];
+      const center = { lat: (south + north) / 2, lng: (west + east) / 2, radius: 0 };
+      return { ring, center, size: (east - west) * (north - south) };
+    })
+    .sort((a, b) => b.size - a.size);
+
+  const circles: Circle[] = [];
+  const others: Ring[] = [];
+  for (const { ring, center } of parts) {
+    const near = circles.find((circle) => reach(circle, ring) <= circle.radius * 1.5);
+    if (near) near.radius = Math.max(near.radius, reach(near, ring));
+    else if (circles.length < MAX_PARTS) circles.push({ ...center, radius: reach(center, ring) });
+    else others.push(ring);
+  }
+  if (others.length > 0) {
+    const [{ center }] = parts;
+    const radius = Math.max(...others.map((ring) => reach(center, ring)));
+    circles.push({ ...center, radius: Math.min(180, radius) });
+  }
+  return { polygons, circles };
+}
+
+const PUERTO_RICO = 'Puerto Rico';
+
 const regionNames = new Intl.DisplayNames('en', { type: 'region' });
 
 class GeocodeService {
@@ -155,6 +238,8 @@ class GeocodeService {
   private readonly attractionSearchUrl = 'https://api.opentripmap.com/0.1/en/places/autosuggest';
   private readonly attractionByIdUrl = 'https://api.opentripmap.com/0.1/en/places/xid';
   private readonly userAgent = 'TripTracker/1.0';
+  /** Borders by area. They hardly change, and Nominatim asks not to repeat lookups. */
+  private readonly borders = new Map<string, Promise<Border>>();
 
   private constructor() {
     // Private constructor prevents direct instantiation
@@ -240,25 +325,62 @@ class GeocodeService {
   }
 
   /**
+   * The country or state with this id. A state decides the country. Undefined if it is
+   * not in our lists.
+   */
+  public async getArea(countryId?: number, stateId?: number): Promise<Area | undefined> {
+    const [state] =
+      stateId === undefined
+        ? []
+        : await db.all<StateRow>(
+            'SELECT id, name, country_id FROM states WHERE id = $1 AND disabled_date IS NULL',
+            [stateId]
+          );
+    if (stateId !== undefined && !state) return undefined;
+    const [country] = await db.all<Area['country']>(
+      'SELECT id, name, abbreviation FROM countries WHERE id = $1 AND disabled_date IS NULL',
+      [state?.country_id ?? countryId]
+    );
+    return country && { country, state };
+  }
+
+  /**
    * Type-ahead: find cities whose name starts with the query, largest first
    */
-  public async suggestCities(query: string): Promise<CitySuggestion[]> {
-    const response = await axios.get<{ results?: OpenMeteoPlace[] }>(this.citySearchUrl, {
-      // Ask for more than we show, because airports, parks and the like are dropped.
-      params: { name: query, count: 30, language: 'en' },
-      headers: { 'User-Agent': this.userAgent },
-      timeout: 5000,
-    });
+  public async suggestCities(query: string, area?: Area): Promise<CitySuggestion[]> {
+    // Puerto Rico has its own country code, but is a state in our lists.
+    const isUs = area?.country.abbreviation === 'US';
+    const codes = !area
+      ? [undefined]
+      : isUs && area.state?.name === PUERTO_RICO
+        ? ['PR']
+        : isUs && !area.state
+          ? ['US', 'PR']
+          : [area.country.abbreviation];
+    const responses = await Promise.all(
+      codes.map((countryCode) =>
+        axios.get<{ results?: OpenMeteoPlace[] }>(this.citySearchUrl, {
+          // Ask for more than we show, because airports, parks and the like are dropped,
+          // and so are the cities of other states.
+          params: { name: query, count: area?.state ? 100 : 30, language: 'en', countryCode },
+          headers: { 'User-Agent': this.userAgent },
+          timeout: 5000,
+        })
+      )
+    );
 
     const places = new Map<string, OpenMeteoPlace>();
-    for (const place of response.data.results ?? []) {
+    for (const place of responses.flatMap(({ data }) => data.results ?? [])) {
       // The same place can be listed twice.
       const key = [place.name, place.admin2, place.admin1, place.country_code].join('|');
       if (isCity(place.feature_code) && place.country_code && !places.has(key)) {
         places.set(key, place);
       }
     }
-    return this.toSuggestions([...places.values()].slice(0, 10));
+    const { state } = area ?? {};
+    if (!state) return this.toSuggestions([...places.values()].slice(0, 10));
+    const suggestions = await this.toSuggestions([...places.values()]);
+    return suggestions.filter(({ state_id }) => state_id === state.id).slice(0, 10);
   }
 
   /**
@@ -278,12 +400,21 @@ class GeocodeService {
   /**
    * Type-ahead: find attractions with the query in their name, best match first
    */
-  public async suggestAttractions(query: string): Promise<AttractionSuggestion[]> {
+  public async suggestAttractions(query: string, area?: Area): Promise<AttractionSuggestion[]> {
+    const border = area && (await this.getBorder(area));
+    const search = async (wellKnown: boolean) => {
+      const found = await Promise.all(
+        (border?.circles ?? [WORLD]).map((circle) =>
+          this.searchAttractions(query, wellKnown, circle)
+        )
+      );
+      return found.flat().filter(({ point }) => !border || isWithin(border, point.lat, point.lon));
+    };
     // Well-known attractions first. Only the 100 nearest matches come back, so
     // without this, common names would crowd out the famous places.
-    let places = bestMatches(await this.searchAttractions(query, true), query);
+    let places = bestMatches(await search(true), query);
     if (places.length < MAX_SUGGESTIONS) {
-      const others = await this.searchAttractions(query, false).catch((error) => {
+      const others = await search(false).catch((error) => {
         if (places.length === 0) throw error;
         return [];
       });
@@ -311,26 +442,75 @@ class GeocodeService {
     return toAttraction(data);
   }
 
-  private async searchAttractions(name: string, wellKnown: boolean): Promise<OpenTripMapPlace[]> {
-    const apiKey = openTripMapKey();
+  private getBorder(area: Area): Promise<Border> {
+    const key = `${area.country.id}|${area.state?.id ?? ''}`;
+    let border = this.borders.get(key);
+    if (!border) {
+      border = this.lookUpBorder(area);
+      this.borders.set(key, border);
+      // Try again the next time.
+      border.catch(() => this.borders.delete(key));
+    }
+    return border;
+  }
 
-    const response = await axios.get<OpenTripMapPlace[]>(this.attractionSearchUrl, {
+  private async lookUpBorder({ country, state }: Area): Promise<Border> {
+    const code = country.abbreviation.toLowerCase();
+    const { data } = await axios.get<
+      { geojson?: { type: string; coordinates: Polygon | Polygon[] } }[]
+    >(`${this.nominatimUrl}/search`, {
       params: {
-        name,
-        lat: 0,
-        lon: 0,
-        radius: WORLD_RADIUS_M,
-        kinds: ATTRACTION_KINDS,
-        ...(wellKnown && { rate: 2 }),
-        format: 'json',
-        limit: 100,
-        apikey: apiKey,
+        // The code of a country is surer than its name, which can be written in many ways.
+        ...(state
+          ? { state: state.name, featureType: 'state' }
+          : { country: code, featureType: 'country' }),
+        countrycodes: code,
+        format: 'jsonv2',
+        limit: 1,
+        polygon_geojson: 1,
+        // Leaves out details of less than about 200 m.
+        polygon_threshold: 0.002,
       },
-      headers: { 'User-Agent': this.userAgent },
-      // The first search for a name can take several seconds.
+      headers: { 'User-Agent': this.userAgent, 'Accept-Language': 'en' },
       timeout: 10_000,
     });
-    return response.data;
+    const shape = data[0]?.geojson;
+    if (shape?.type === 'Polygon') return toBorder([shape.coordinates as Polygon]);
+    if (shape?.type === 'MultiPolygon') return toBorder(shape.coordinates as Polygon[]);
+    throw new Error(`No borders were found for ${state?.name ?? country.name}`);
+  }
+
+  private async searchAttractions(
+    name: string,
+    wellKnown: boolean,
+    { lat, lng, radius }: Circle
+  ): Promise<OpenTripMapPlace[]> {
+    const apiKey = openTripMapKey();
+
+    const search = () =>
+      axios.get<OpenTripMapPlace[]>(this.attractionSearchUrl, {
+        params: {
+          name,
+          lat,
+          lon: lng,
+          radius: Math.ceil(radius * METERS_PER_DEGREE),
+          kinds: ATTRACTION_KINDS,
+          ...(wellKnown && { rate: 2 }),
+          format: 'json',
+          limit: 100,
+          apikey: apiKey,
+        },
+        headers: { 'User-Agent': this.userAgent },
+        // The first search for a name can take several seconds.
+        timeout: 10_000,
+      });
+    // OpenTripMap allows ten requests a second, and a country can take several.
+    const { data } = await search().catch(async (error) => {
+      if (error?.response?.status !== 429) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return search();
+    });
+    return data;
   }
 
   /**
@@ -369,7 +549,7 @@ class GeocodeService {
       // Puerto Rico has its own country code, but is a state in our lists.
       const isPuertoRico = place.country_code === 'PR';
       const code = isPuertoRico ? 'US' : (place.country_code ?? '');
-      const state = isPuertoRico ? 'Puerto Rico' : place.admin1;
+      const state = isPuertoRico ? PUERTO_RICO : place.admin1;
       return {
         id: place.id,
         name: place.name,

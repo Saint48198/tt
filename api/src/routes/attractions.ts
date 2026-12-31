@@ -117,7 +117,7 @@ router.get('/api/attractions', async (req: Request, res: Response) => {
 });
 
 /**
- * Adds a suggested attraction for someone who is not an admin. They choose the attraction
+ * Adds a suggested attraction. This is the only way for non-admins. They choose the attraction
  * and their own visited date. Everything else comes from the lookups, not the request.
  */
 async function addSuggestedAttraction(req: Request, res: Response) {
@@ -164,7 +164,7 @@ async function addSuggestedAttraction(req: Request, res: Response) {
     return res.status(201).json({ message: 'Attraction added successfully.', id });
   } catch (error) {
     if (error instanceof DuplicateAttractionError) {
-      return res.status(409).json({ error: error.message, code: error.code });
+      return res.status(409).json({ error: error.message, code: error.code, id: error.id });
     }
     console.error('Failed to add attraction:', error);
     return res.status(500).json({ error: 'Failed to add attraction.' });
@@ -173,7 +173,9 @@ async function addSuggestedAttraction(req: Request, res: Response) {
 
 // POST /api/attractions
 router.post('/api/attractions', requireUser, async (req: Request, res: Response) => {
-  if (!isAdmin(res.locals.actor)) return addSuggestedAttraction(req, res);
+  if (!isAdmin(res.locals.actor) || req.body.place_id !== undefined) {
+    return addSuggestedAttraction(req, res);
+  }
 
   const {
     name,

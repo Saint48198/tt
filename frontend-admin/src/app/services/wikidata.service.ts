@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, map, of } from 'rxjs';
+import { EMPTY, Observable, catchError, map, of, startWith } from 'rxjs';
+import { AttractionSuggestion } from '../interfaces';
 
 interface WikidataResponse {
   entities?: Record<string, { descriptions?: { en?: { value: string } } }>;
@@ -16,6 +17,21 @@ interface WikidataResponse {
 export class WikidataService {
   private readonly http = inject(HttpClient);
   private readonly url = 'https://www.wikidata.org/w/api.php';
+
+  /** The suggestions at once, and again with their descriptions when those arrive. */
+  describe(suggestions: AttractionSuggestion[]): Observable<AttractionSuggestion[]> {
+    const ids = suggestions.flatMap(({ wikidata }) => wikidata ?? []);
+    return this.getDescriptions(ids).pipe(
+      map((descriptions) =>
+        suggestions.map((suggestion) => ({
+          ...suggestion,
+          description: descriptions.get(suggestion.wikidata ?? ''),
+        }))
+      ),
+      catchError(() => EMPTY),
+      startWith(suggestions)
+    );
+  }
 
   /** Short English descriptions by Wikidata id. Takes up to 50 ids. */
   getDescriptions(ids: string[]): Observable<Map<string, string>> {

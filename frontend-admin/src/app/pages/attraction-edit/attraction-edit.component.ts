@@ -22,7 +22,7 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDatepickerModule, MatDatepicker } from '@angular/material/datepicker';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule, MAT_DIALOG_DATA } from '@angular/material/dialog';
-import { EMPTY, forkJoin, merge, Observable, of, Subject, timer } from 'rxjs';
+import { EMPTY, forkJoin, merge, of, Subject, timer } from 'rxjs';
 import { switchMap, tap, catchError, map, startWith } from 'rxjs/operators';
 import {
   MatAutocompleteModule,
@@ -222,7 +222,7 @@ export class AttractionEditComponent implements OnInit {
           if (text.length < MIN_LOOKUP_LENGTH) return of(idle);
           return timer(300).pipe(
             switchMap(() => this.geocodeService.suggestAttractions(text)),
-            switchMap((suggestions) => this.describe(suggestions)),
+            switchMap((suggestions) => this.wikidataService.describe(suggestions)),
             map((suggestions) => ({ status: 'done' as SuggestionStatus, suggestions })),
             catchError(() => of({ ...idle, status: 'failed' as SuggestionStatus })),
             startWith({ ...idle, status: 'loading' as SuggestionStatus })
@@ -234,21 +234,6 @@ export class AttractionEditComponent implements OnInit {
         this.suggestionStatus.set(status);
         this.suggestions.set(suggestions);
       });
-  }
-
-  /** The suggestions at once, and again with their descriptions when those arrive. */
-  private describe(suggestions: AttractionSuggestion[]): Observable<AttractionSuggestion[]> {
-    const ids = suggestions.flatMap(({ wikidata }) => wikidata ?? []);
-    return this.wikidataService.getDescriptions(ids).pipe(
-      map((descriptions) =>
-        suggestions.map((suggestion) => ({
-          ...suggestion,
-          description: descriptions.get(suggestion.wikidata ?? ''),
-        }))
-      ),
-      catchError(() => EMPTY),
-      startWith(suggestions)
-    );
   }
 
   /** Fill in the country, state, description, types and Wikipedia term of the chosen attraction. */

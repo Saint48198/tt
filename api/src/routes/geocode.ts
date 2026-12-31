@@ -1,7 +1,7 @@
 import { requireUser } from '../utils/authUtil';
 import { hasCoordinates } from '../utils/coordinates';
 import { Router, Request, Response } from 'express';
-import { geocodeService } from '../services/geocodeService';
+import { Area, geocodeService } from '../services/geocodeService';
 
 const router = Router();
 
@@ -40,35 +40,50 @@ router.post('/api/geocode', requireUser, async (req: Request, res: Response) => 
   }
 });
 
-// GET /api/geocode/cities?q=
-router.get('/api/geocode/cities', requireUser, async (req: Request, res: Response) => {
-  const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  if (query.length < 3 || query.length > 100) {
-    return res.status(400).json({ error: 'Enter between 3 and 100 characters.' });
-  }
+/**
+ * Answers a type-ahead. The suggestions can be limited to a country or state in our lists
+ * with country_id and state_id.
+ */
+const answerSuggestions =
+  (what: string, suggest: (query: string, area?: Area) => Promise<unknown[]>) =>
+  async (req: Request, res: Response) => {
+    const { q, country_id, state_id } = req.query;
+    const query = typeof q === 'string' ? q.trim() : '';
+    if (query.length < 3 || query.length > 100) {
+      return res.status(400).json({ error: 'Enter between 3 and 100 characters.' });
+    }
+    const ids = [country_id, state_id];
+    if (!ids.every((id) => id === undefined || /^[1-9]\d{0,8}$/.test(String(id)))) {
+      return res.status(400).json({ error: 'Invalid country_id or state_id.' });
+    }
 
-  try {
-    return res.status(200).json({ suggestions: await geocodeService.suggestCities(query) });
-  } catch (error) {
-    console.error('City lookup error:', error instanceof Error ? error.message : error);
-    return res.status(502).json({ error: 'City lookup is unavailable right now.' });
-  }
-});
+    try {
+      const [countryId, stateId] = ids.map((id) => (id === undefined ? undefined : Number(id)));
+      if (countryId === undefined && stateId === undefined) {
+        return res.status(200).json({ suggestions: await suggest(query) });
+      }
+      const area = await geocodeService.getArea(countryId, stateId);
+      if (!area) return res.status(400).json({ error: 'Unknown country or state.' });
+      return res.status(200).json({ suggestions: await suggest(query, area) });
+    } catch (error) {
+      console.error(`${what} lookup error:`, error instanceof Error ? error.message : error);
+      return res.status(502).json({ error: `${what} lookup is unavailable right now.` });
+    }
+  };
 
-// GET /api/geocode/attractions?q=
-router.get('/api/geocode/attractions', requireUser, async (req: Request, res: Response) => {
-  const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  if (query.length < 3 || query.length > 100) {
-    return res.status(400).json({ error: 'Enter between 3 and 100 characters.' });
-  }
+// GET /api/geocode/cities?q=&country_id=&state_id=
+router.get(
+  '/api/geocode/cities',
+  requireUser,
+  answerSuggestions('City', (query, area) => geocodeService.suggestCities(query, area))
+);
 
-  try {
-    return res.status(200).json({ suggestions: await geocodeService.suggestAttractions(query) });
-  } catch (error) {
-    console.error('Attraction lookup error:', error instanceof Error ? error.message : error);
-    return res.status(502).json({ error: 'Attraction lookup is unavailable right now.' });
-  }
-});
+// GET /api/geocode/attractions?q=&country_id=&state_id=
+router.get(
+  '/api/geocode/attractions',
+  requireUser,
+  answerSuggestions('Attraction', (query, area) => geocodeService.suggestAttractions(query, area))
+);
 
 // GET /api/geocode/place?lat=&lng=
 router.get('/api/geocode/place', requireUser, async (req: Request, res: Response) => {

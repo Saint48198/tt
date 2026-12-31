@@ -1,0 +1,15 @@
+:host {
+  display: block;
+}
+
+mat-form-field {
+  width: 100%;
+}
+
+input {
+  text-overflow: ellipsis;
+}
+
+.loading-spinner {
+  margin-right: 0.75rem;
+}

@@ -1,5 +1,8 @@
 <mat-form-field appearance="outline">
   <mat-label>{{ label() }}</mat-label>
+  @if (icon()) {
+    <mat-icon matIconPrefix>{{ icon() }}</mat-icon>
+  }
   <input
     #cityInput
     matInput
@@ -40,7 +43,7 @@
     } @else if (status() === 'failed') {
       City lookup is unavailable. Only cities already in Cities are suggested.
     } @else if (status() === 'done' && options().length === 0) {
-      No matching cities.
+      No matching cities{{ areaName() ? ' in ' + areaName() : '' }}.
     }
   </mat-hint>
   @if (control().hasError('required')) {

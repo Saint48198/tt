@@ -11,48 +11,20 @@
     </mat-hint>
   </mat-form-field>
 
-  <!-- City Combobox -->
-  <mat-form-field appearance="outline" class="full-width">
-    <mat-label>City</mat-label>
-    <input
-      matInput
-      type="text"
-      [value]="cityInputValue()"
-      (input)="onCityInput($any($event.target).value)"
-      [matAutocomplete]="cityAuto"
-      placeholder="Type to search cities..."
-    />
-    <mat-icon matPrefix>location_city</mat-icon>
-    @if (state.cityId()) {
-      <button matSuffix mat-icon-button (click)="clearCity()" matTooltip="Clear city">
-        <mat-icon>close</mat-icon>
-      </button>
-    } @else {
-      <mat-icon matSuffix>arrow_drop_down</mat-icon>
-    }
-    <mat-autocomplete
-      #cityAuto="matAutocomplete"
-      (optionSelected)="onCitySelected($event.option.value)"
-      [displayWith]="displayCityFn"
-      autoActiveFirstOption
-    >
-      @for (city of filteredCities(); track city.id) {
-        <mat-option [value]="city">
-          <mat-icon>location_city</mat-icon>
-          {{ city.name }}
-        </mat-option>
-      }
-      @if (!loadingEntities() && filteredCities().length === 0) {
-        <mat-option disabled>No cities found</mat-option>
-      }
-      @if (loadingEntities()) {
-        <mat-option disabled>
-          <mat-spinner diameter="18" class="option-spinner"></mat-spinner>
-          Loading...
-        </mat-option>
-      }
-    </mat-autocomplete>
-  </mat-form-field>
+  <app-city-field
+    label="City"
+    icon="location_city"
+    placeholder="Type to search cities..."
+    [control]="state.cityName"
+    [cities]="cities()"
+    [countryId]="state.countryId()"
+    [stateId]="state.stateId()"
+    [areaName]="areaName()"
+    (focusin)="listsNeeded.next()"
+    (picked)="onCityPicked($event)"
+    (typed)="state.typeCity()"
+    (removed)="state.unlinkCity()"
+  />
 
   <!-- State / Province Combobox -->
   @if (allStatesCount() > 0 || state.stateId()) {
@@ -99,46 +71,39 @@
     </mat-form-field>
   }
 
-  <!-- Attraction Combobox -->
-  <mat-form-field appearance="outline" class="full-width">
-    <mat-label>Attraction</mat-label>
-    <input
-      matInput
-      type="text"
-      [value]="attractionInputValue()"
-      (input)="onAttractionInput($any($event.target).value)"
-      [matAutocomplete]="attractionAuto"
-      placeholder="Type to search attractions..."
-    />
-    <mat-icon matPrefix>attractions</mat-icon>
-    @if (state.attractionId()) {
-      <button matSuffix mat-icon-button (click)="clearAttraction()" matTooltip="Clear attraction">
-        <mat-icon>close</mat-icon>
-      </button>
-    } @else {
-      <mat-icon matSuffix>arrow_drop_down</mat-icon>
-    }
-    <mat-autocomplete
-      #attractionAuto="matAutocomplete"
-      (optionSelected)="onAttractionSelected($event.option.value)"
-      [displayWith]="displayAttractionFn"
-      autoActiveFirstOption
-    >
-      @for (attraction of filteredAttractions(); track attraction.id) {
-        <mat-option [value]="attraction">
-          <mat-icon>attractions</mat-icon>
-          {{ attraction.name }}
-        </mat-option>
+  <app-attraction-field
+    [control]="state.attractionName"
+    [attractions]="attractions()"
+    [countryId]="state.countryId()"
+    [stateId]="state.stateId()"
+    [areaName]="areaName()"
+    [note]="attractionNote()"
+    (focusin)="listsNeeded.next()"
+    (picked)="onAttractionPicked($event)"
+    (typed)="onAttractionTyped()"
+    (removed)="onAttractionRemoved()"
+  />
+
+  @if (state.newCity() || state.newAttraction()) {
+    <p class="new-places" aria-live="polite">
+      @if (state.newCity(); as city) {
+        {{ city.name }} will be added to Cities when you save.
       }
-      @if (!loadingEntities() && filteredAttractions().length === 0) {
-        <mat-option disabled>No attractions found</mat-option>
+      @if (state.newAttraction(); as attraction) {
+        {{ attraction.name }} will be added to Attractions when you save.
       }
-      @if (loadingEntities()) {
-        <mat-option disabled>
-          <mat-spinner diameter="18" class="option-spinner"></mat-spinner>
-          Loading...
-        </mat-option>
-      }
-    </mat-autocomplete>
-  </mat-form-field>
+    </p>
+  }
+
+  <p class="credits">
+    City data from
+    <a href="https://www.geonames.org" target="_blank" rel="noopener noreferrer">GeoNames</a>
+    through
+    <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a>.
+    Attraction data from
+    <a href="https://opentripmap.com" target="_blank" rel="noopener noreferrer">OpenTripMap</a>, ©
+    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer"
+      >OpenStreetMap contributors</a
+    >.
+  </p>
 </div>

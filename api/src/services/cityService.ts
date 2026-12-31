@@ -8,7 +8,13 @@ import { joinVisits, plainName, sortDirection, visitService } from './visitServi
  */
 export class DuplicateCityError extends Error {
   readonly code = 'DUPLICATE_CITY';
-  constructor(name: string, stateName: string | undefined, countryName: string) {
+  constructor(
+    name: string,
+    stateName: string | undefined,
+    countryName: string,
+    /** The city that already exists, if known */
+    readonly id?: number
+  ) {
     const where = stateName
       ? `${stateName}, ${countryName}`
       : countryName || 'the selected country';
@@ -232,7 +238,12 @@ class CityService {
     // has a state, they count as the same city.
     const dup = await this.findDuplicateCity(name, country_id, state_id, { looseState: true });
     if (dup) {
-      throw new DuplicateCityError(name, dup.state_name ?? undefined, dup.country_name ?? '');
+      throw new DuplicateCityError(
+        name,
+        dup.state_name ?? undefined,
+        dup.country_name ?? '',
+        dup.id
+      );
     }
 
     try {

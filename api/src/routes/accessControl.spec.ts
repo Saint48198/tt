@@ -14,8 +14,8 @@ import attractions from './attractions';
 import tags from './tags';
 import { photoUrl } from '../utils/photoStorage';
 import session from './session';
-import { attractionService } from '../services/attractionService';
-import { cityService } from '../services/cityService';
+import { attractionService, DuplicateAttractionError } from '../services/attractionService';
+import { cityService, DuplicateCityError } from '../services/cityService';
 import { geocodeService } from '../services/geocodeService';
 import { infoService } from '../services/infoService';
 import { sessionService } from '../services/sessionService';
@@ -286,6 +286,14 @@ describe('signed-in users who are not admins', () => {
       );
     });
 
+    it('works for an admin as well, and names the city that already exists', async () => {
+      create.mockRejectedValueOnce(new DuplicateCityError('Rome', undefined, 'Italy', 12));
+      const response = await request('POST', 'cities', adminToken, { place_id: rome.id });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'DUPLICATE_CITY', id: 12 });
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ lat: 41.89 }), admin.id);
+    });
+
     it('is refused without a known city and country', async () => {
       const add = (place_id: unknown) => request('POST', 'cities', memberToken, { place_id });
       expect((await add('3169070')).status).toBe(403);
@@ -353,6 +361,15 @@ describe('signed-in users who are not admins', () => {
         },
         member.id
       );
+    });
+
+    it('works for an admin as well, and names the attraction that already exists', async () => {
+      const existing = { id: 12, name: 'Eiffel Tower', country_name: 'France' };
+      create.mockRejectedValueOnce(new DuplicateAttractionError(existing));
+      const response = await request('POST', 'attractions', adminToken, { place_id: 'R1' });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'DUPLICATE_ATTRACTION', id: 12 });
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ lat: 48.86 }), admin.id);
     });
 
     it('works without the article, types and description', async () => {

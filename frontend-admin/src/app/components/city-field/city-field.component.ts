@@ -8,7 +8,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import {
   MatAutocompleteModule,
@@ -19,9 +19,9 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { Subject, catchError, map, of, startWith, switchMap, timer } from 'rxjs';
+import { Subject, catchError, combineLatest, map, of, startWith, switchMap, timer } from 'rxjs';
 import { City, CitySuggestion } from '../../interfaces';
-import { GeocodeService } from '../../services/geocode.service';
+import { GeocodeService, SuggestionArea } from '../../services/geocode.service';
 
 /** A city from our list, which has a city_id, or from the lookup, which has a place_id. */
 export interface PickedCity {
@@ -29,6 +29,8 @@ export interface PickedCity {
   city_id?: number;
   place_id?: number;
   state?: string;
+  /** Not set if the city has no state, or one that is not in our list */
+  state_id?: number;
   country: string;
   /** Null if the country is not in our list. Such a city cannot be added. */
   country_id: number | null;
@@ -52,6 +54,11 @@ const isSameCity = (city: City, suggestion: CitySuggestion) =>
   city.country_id === suggestion.country_id &&
   plainText(city.name) === plainText(suggestion.name) &&
   (!city.state_id || !suggestion.state_id || city.state_id === suggestion.state_id);
+
+/** A city without a state is kept, because it might be in the state. */
+const isInArea = (city: City, { countryId, stateId }: SuggestionArea) =>
+  (countryId === null || city.country_id === countryId) &&
+  (stateId === null || !city.state_id || city.state_id === stateId);
 
 /** Type-ahead for a city. It only picks a city, and never adds one to our list. */
 @Component({
@@ -80,6 +87,13 @@ export class CityFieldComponent {
   /** The cities in our list. They are suggested first. */
   readonly cities = input<City[]>([]);
 
+  /** Suggest only places in this country and state. Null is no limit. */
+  readonly countryId = input<number | null>(null);
+  readonly stateId = input<number | null>(null);
+  /** The name of that country and state */
+  readonly areaName = input('');
+  readonly icon = input('');
+
   readonly picked = output<PickedCity>();
   /** The name was changed by typing */
   readonly typed = output<void>();
@@ -91,12 +105,17 @@ export class CityFieldComponent {
   readonly status = signal<LookupStatus>('idle');
   readonly note = signal('');
 
+  private readonly area = computed(() => ({
+    countryId: this.countryId(),
+    stateId: this.stateId(),
+  }));
+
   readonly options = computed((): PickedCity[] => {
     const wanted = plainText(this.text());
     if (!wanted) return [];
     const startsWithText = (city: City) => plainText(city.name).startsWith(wanted);
     const listed = this.cities()
-      .filter((city) => plainText(city.name).includes(wanted))
+      .filter((city) => isInArea(city, this.area()) && plainText(city.name).includes(wanted))
       .sort(
         (a, b) =>
           Number(startsWithText(b)) - Number(startsWithText(a)) || a.name.localeCompare(b.name)
@@ -106,15 +125,17 @@ export class CityFieldComponent {
         name: city.name,
         city_id: city.id,
         state: city.state_name || undefined,
+        state_id: city.state_id || undefined,
         country: city.country_name ?? '',
         country_id: city.country_id ?? null,
       }));
     const found = this.suggestions()
       .filter((suggestion) => !this.cities().some((city) => isSameCity(city, suggestion)))
-      .map(({ id, name, state, country, country_id }) => ({
+      .map(({ id, name, state, state_id, country, country_id }) => ({
         name,
         place_id: country_id === null ? undefined : id,
         state,
+        state_id: state_id ?? undefined,
         country,
         country_id,
       }));
@@ -122,14 +143,15 @@ export class CityFieldComponent {
   });
 
   constructor() {
-    this.textTyped
+    // Text that is still in the field is looked up again when the area changes.
+    const text$ = this.textTyped.pipe(map((text) => text.trim()));
+    combineLatest([text$, toObservable(this.area)])
       .pipe(
-        map((text) => text.trim()),
-        switchMap((text) => {
+        switchMap(([text, area]) => {
           const idle = { status: 'idle' as LookupStatus, suggestions: [] as CitySuggestion[] };
           if (text.length < MIN_LOOKUP_LENGTH) return of(idle);
           return timer(300).pipe(
-            switchMap(() => this.geocodeService.suggestCities(text)),
+            switchMap(() => this.geocodeService.suggestCities(text, area)),
             map((suggestions) => ({ status: 'done' as LookupStatus, suggestions })),
             catchError(() => of({ ...idle, status: 'failed' as LookupStatus })),
             startWith({ ...idle, status: 'loading' as LookupStatus })

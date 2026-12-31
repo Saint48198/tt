@@ -25,8 +25,6 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatChipsModule } from '@angular/material/chips';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatSelectModule } from '@angular/material/select';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
@@ -47,6 +45,7 @@ import {
   BulkUploadDialogResult,
 } from '../../components/bulk-upload-dialog/bulk-upload-dialog.component';
 import { uploadSummary } from '../../components/bulk-upload-dialog/upload-summary';
+import { FilterComboBoxComponent } from '../../components/filter-combo-box/filter-combo-box.component';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
 import { ImageLoaderComponent } from '@shared/components';
 import { PhotoMasonryDirective } from './photo-masonry.directive';
@@ -64,12 +63,11 @@ import { PhotoMasonryDirective } from './photo-masonry.directive';
     MatSnackBarModule,
     MatTooltipModule,
     MatChipsModule,
-    MatFormFieldModule,
-    MatSelectModule,
     MatMenuModule,
     MatDialogModule,
     MatButtonToggleModule,
     MatSlideToggleModule,
+    FilterComboBoxComponent,
     ImageLoaderComponent,
     PhotoMasonryDirective,
     DecimalPipe,

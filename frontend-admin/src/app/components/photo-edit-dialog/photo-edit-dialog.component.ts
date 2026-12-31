@@ -11,9 +11,22 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
-import { filter } from 'rxjs';
+import {
+  Observable,
+  catchError,
+  filter,
+  forkJoin,
+  map,
+  of,
+  switchMap,
+  tap,
+  throwError,
+} from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { AdminPhoto } from '../../interfaces';
 import { PhotosService } from '../../services/photos.service';
+import { CitiesService } from '../../services/cities.service';
+import { AttractionsService } from '../../services/attractions.service';
 import { StatesService } from '../../services/states.service';
 import { AuthService, UserPayload } from '@shared/services';
 import { DetailsTabComponent } from './details-tab/details-tab.component';
@@ -60,6 +73,8 @@ export class PhotoEditDialogComponent implements OnInit {
   private readonly dialogRef = inject(MatDialogRef<PhotoEditDialogComponent>);
   private readonly data: PhotoEditDialogData = inject(MAT_DIALOG_DATA);
   private readonly photosService = inject(PhotosService);
+  private readonly citiesService = inject(CitiesService);
+  private readonly attractionsService = inject(AttractionsService);
   private readonly statesService = inject(StatesService);
   private readonly authService = inject(AuthService);
   private readonly snackBar = inject(MatSnackBar);
@@ -171,19 +186,61 @@ export class PhotoEditDialogComponent implements OnInit {
   }
 
   // ── Save ──
+  /** Add the picked places that are not in our list yet, and link them to the photo. */
+  private addNewPlaces(): Observable<unknown> {
+    const city = this.state.newCity();
+    const attraction = this.state.newAttraction();
+    return forkJoin([
+      city
+        ? this.idOf(this.citiesService.addSuggestedCity({ place_id: city.place_id })).pipe(
+            tap((id) => this.state.linkCity(id, city.name))
+          )
+        : of(null),
+      attraction
+        ? this.idOf(
+            this.attractionsService.addSuggestedAttraction({ place_id: attraction.place_id })
+          ).pipe(tap((id) => this.state.linkAttraction(id, attraction.name)))
+        : of(null),
+    ]);
+  }
+
+  /** The id of the added place, or of the same place that was in our list already. */
+  private idOf(added: Observable<{ id?: number }>): Observable<number> {
+    return added.pipe(
+      catchError((error: HttpErrorResponse) =>
+        error.status === 409 && error.error?.id
+          ? of({ id: error.error.id as number })
+          : throwError(() => error)
+      ),
+      map(({ id }) => {
+        if (id === undefined) throw new Error('The added place has no id.');
+        return id;
+      })
+    );
+  }
+
   save(): void {
+    const problem = this.state.cityProblem() || this.state.attractionProblem();
+    if (problem) {
+      this.snackBar.open(problem, 'Close', { duration: 5000 });
+      return;
+    }
+
     const photo = this.state.photo();
     const caption = this.state.caption();
     const tags = this.state.tags();
     const latitude = this.state.latitude();
     const longitude = this.state.longitude();
-    const cityId = this.state.cityId();
-    const attractionId = this.state.attractionId();
     const stateId = this.state.stateId();
 
     if (!photo.in_database || photo.id == null) {
       // Photo only in Cloudinary — needs at least one entity to add to DB
-      if (!cityId && !attractionId) {
+      if (
+        !this.state.cityId() &&
+        !this.state.attractionId() &&
+        !this.state.newCity() &&
+        !this.state.newAttraction()
+      ) {
         this.snackBar.open(
           'Select at least a city or attraction to add this photo to the database',
           'Close',
@@ -195,19 +252,23 @@ export class PhotoEditDialogComponent implements OnInit {
       }
 
       this.state.saving.set(true);
-      this.photosService
-        .addPhotoToDb({
-          photo_id: photo.photo_id,
-          url: photo.url,
-          caption: caption || null,
-          city_id: cityId,
-          attraction_id: attractionId,
-          state_id: stateId,
-          user_id: this.currentUser?.id,
-          latitude,
-          longitude,
-          tags,
-        })
+      this.addNewPlaces()
+        .pipe(
+          switchMap(() =>
+            this.photosService.addPhotoToDb({
+              photo_id: photo.photo_id,
+              url: photo.url,
+              caption: caption || null,
+              city_id: this.state.cityId(),
+              attraction_id: this.state.attractionId(),
+              state_id: stateId,
+              user_id: this.currentUser?.id,
+              latitude,
+              longitude,
+              tags,
+            })
+          )
+        )
         .subscribe({
           next: () => {
             this.snackBar.open('Photo added to database', 'Close', { duration: 3000 });
@@ -224,17 +285,22 @@ export class PhotoEditDialogComponent implements OnInit {
 
     // Photo exists in DB — update
     this.state.saving.set(true);
-    this.photosService
-      .updatePhoto(photo.id, {
-        caption: caption || null,
-        tags,
-        city_id: cityId,
-        attraction_id: attractionId,
-        state_id: stateId,
-        country_id: this.state.countryId(),
-        latitude,
-        longitude,
-      })
+    const photoId = photo.id;
+    this.addNewPlaces()
+      .pipe(
+        switchMap(() =>
+          this.photosService.updatePhoto(photoId, {
+            caption: caption || null,
+            tags,
+            city_id: this.state.cityId(),
+            attraction_id: this.state.attractionId(),
+            state_id: stateId,
+            country_id: this.state.countryId(),
+            latitude,
+            longitude,
+          })
+        )
+      )
       .subscribe({
         next: () => {
           this.snackBar.open('Photo updated successfully', 'Close', { duration: 3000 });

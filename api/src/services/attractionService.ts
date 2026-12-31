@@ -4,9 +4,12 @@ import { joinVisits, plainName, sortDirection, visitService } from './visitServi
 /** Thrown when an attraction that is being added already exists. */
 export class DuplicateAttractionError extends Error {
   readonly code = 'DUPLICATE_ATTRACTION';
-  constructor(existing: { name: string; country_name: string }) {
+  /** The attraction that already exists */
+  readonly id: number;
+  constructor(existing: { id: number; name: string; country_name: string }) {
     super(`"${existing.name}" in ${existing.country_name} already exists.`);
     this.name = 'DuplicateAttractionError';
+    this.id = existing.id;
   }
 }
 
@@ -474,10 +477,10 @@ class AttractionService {
     countryId: number,
     stateIds: number[],
     wikiTerm?: string
-  ): Promise<{ name: string; country_name: string } | undefined> {
+  ): Promise<{ id: number; name: string; country_name: string } | undefined> {
     const article = (value: string) => `LOWER(TRIM(REPLACE(${value}, '_', ' ')))`;
-    return db.get<{ name: string; country_name: string }>(
-      `SELECT a.name, co.name AS country_name
+    return db.get<{ id: number; name: string; country_name: string }>(
+      `SELECT a.id, a.name, co.name AS country_name
          FROM attractions a
          JOIN countries co ON co.id = a.country_id
         WHERE a.disabled_date IS NULL

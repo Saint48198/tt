@@ -255,3 +255,146 @@ describe('attractions', () => {
     expect(lookup).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('limited to a country or state', () => {
+  const us = { id: 1, name: 'United States', abbreviation: 'US' };
+  const states = [
+    { id: 10, name: 'Virginia', country_id: 1 },
+    { id: 11, name: 'West Virginia', country_id: 1 },
+    { id: 13, name: 'Puerto Rico', country_id: 1 },
+  ];
+  const names = async (path: string) =>
+    (await (await request(path)).json()).suggestions.map((s: { name: string }) => s.name);
+  const sent = (url: string) =>
+    lookup.mock.calls.filter(([to]) => to.includes(url)).map(([, options]) => options.params);
+
+  beforeEach(() => {
+    process.env.OPEN_TRIP_MAP_KEY = 'test-key';
+    (db.all as jest.Mock).mockImplementation(async (sql: string, [id]: [unknown]) => {
+      if (sql.includes('FROM countries')) return id === 99 ? [] : [us];
+      return Array.isArray(id) ? states : states.filter((state) => state.id === id);
+    });
+  });
+  afterEach(() => {
+    delete process.env.OPEN_TRIP_MAP_KEY;
+  });
+
+  it('asks for the cities of the country, and Puerto Rico with those of the United States', async () => {
+    answer(place({ admin1: 'Ohio' }));
+    expect(await names('cities?q=spring&country_id=1')).toEqual(['Springfield']);
+    expect(sent('open-meteo').map(({ countryCode }) => countryCode)).toEqual(['US', 'PR']);
+  });
+
+  it('leaves out the cities of other states', async () => {
+    answer(
+      place({ name: 'Springfield', admin1: 'Virginia' }),
+      place({ name: 'Springdale', admin1: 'West Virginia' }),
+      place({ name: 'Springboro', admin1: 'Ohio' })
+    );
+    expect(await names('cities?q=spring&country_id=1&state_id=10')).toEqual(['Springfield']);
+    expect(sent('open-meteo')).toEqual([expect.objectContaining({ countryCode: 'US' })]);
+  });
+
+  it('asks for the cities of Puerto Rico as those of a country', async () => {
+    answer(place({ name: 'San Juan', country_code: 'PR', admin1: 'San Juan' }));
+    expect(await names('cities?q=san&state_id=13')).toEqual(['San Juan']);
+    expect(sent('open-meteo')).toEqual([expect.objectContaining({ countryCode: 'PR' })]);
+  });
+
+  const square = (west: number, south: number, size: number) => [
+    [west, south],
+    [west + size, south],
+    [west + size, south + size],
+    [west, south + size],
+    [west, south],
+  ];
+  const attraction = (name: string, lat: number, lon: number) => ({
+    xid: name,
+    name,
+    kinds: 'museums',
+    point: { lat, lon },
+  });
+  /** A large square with a hole, and a small one far away */
+  const geojson = {
+    type: 'MultiPolygon',
+    coordinates: [[square(100, 60, 1)], [square(0, 0, 10), square(4, 4, 2)]],
+  };
+  const museums = [
+    attraction('Museum inside', 1, 1),
+    attraction('Museum overseas', 60.5, 100.5),
+    attraction('Museum in the hole', 5, 5),
+    attraction('Museum outside', 5, 11),
+  ];
+
+  it('leaves out attractions outside the borders, which are looked up once', async () => {
+    lookup.mockImplementation(async (url: string) => ({
+      data: url.includes('nominatim') ? [{ geojson }] : museums,
+    }));
+    const path = 'attractions?q=museum&country_id=1&state_id=10';
+    expect(await names(path)).toEqual(['Museum inside', 'Museum overseas']);
+    expect(await names(path)).toHaveLength(2);
+
+    expect(sent('nominatim')).toEqual([
+      expect.objectContaining({ state: 'Virginia', countrycodes: 'us' }),
+    ]);
+    // The parts are far apart, so each has its own search, twice for lesser known places.
+    const centers = sent('opentripmap').map(({ lat, lon }) => [lat, lon]);
+    expect(centers.slice(0, 4)).toEqual([
+      [5, 5],
+      [60.5, 100.5],
+      [5, 5],
+      [60.5, 100.5],
+    ]);
+    // The corners of the large part are 5 degrees away in both directions.
+    expect(sent('opentripmap')[0].radius).toBe(Math.ceil((Math.hypot(5, 5) * 20_040_000) / 180));
+  });
+
+  it('covers a country with many parts in at most four searches', async () => {
+    const parts = [0, 20, 40, 60, 80].map((west) => [square(west, 0, 2)]);
+    lookup.mockImplementation(async (url: string) => ({
+      data: url.includes('nominatim')
+        ? [{ geojson: { type: 'MultiPolygon', coordinates: parts } }]
+        : [attraction('Museum of the last part', 1, 81)],
+    }));
+    expect(await names('attractions?q=museum&state_id=11')).toEqual(['Museum of the last part']);
+    const wellKnown = sent('opentripmap').filter(({ rate }) => rate);
+    expect(wellKnown).toHaveLength(4);
+    // The last one reaches everything that is left.
+    expect(wellKnown[3].radius).toBeGreaterThan((81 * 20_040_000) / 180);
+  });
+
+  it('tries a search again that came too soon after others', async () => {
+    let refused = false;
+    lookup.mockImplementation(async (url: string) => {
+      if (url.includes('nominatim')) return { data: [{ geojson }] };
+      if (!refused) {
+        refused = true;
+        throw { response: { status: 429 } };
+      }
+      return { data: museums };
+    });
+    expect(await names('attractions?q=museum&state_id=13')).toContain('Museum inside');
+  });
+
+  it('looks the borders up again after a failure, and shows no other attractions meanwhile', async () => {
+    jest.spyOn(console, 'error').mockImplementation();
+    lookup.mockImplementation(async (url: string) => ({
+      data: url.includes('nominatim') ? [] : museums,
+    }));
+    expect((await request('attractions?q=museum&country_id=1')).status).toBe(502);
+    lookup.mockImplementation(async (url: string) => ({
+      data: url.includes('nominatim')
+        ? [{ geojson: { type: 'Polygon', coordinates: [square(0, 0, 3)] } }]
+        : museums,
+    }));
+    expect(await names('attractions?q=museum&country_id=1')).toEqual(['Museum inside']);
+  });
+
+  it('refuses an unknown country or state', async () => {
+    const bad = ['country_id=99', 'state_id=98', 'country_id=x', 'state_id=1&state_id=2'];
+    for (const area of bad) {
+      expect((await request(`cities?q=spring&${area}`)).status).toBe(400);
+    }
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});

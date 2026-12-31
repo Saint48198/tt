@@ -1,6 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
+
+/** The country and state to which suggestions are limited. Null is no limit. */
+export interface SuggestionArea {
+  countryId: number | null;
+  stateId: number | null;
+}
+
 import {
   AttractionSuggestion,
   AttractionSuggestionsResponse,
@@ -39,10 +46,10 @@ export class GeocodeService {
   /**
    * Find cities whose name matches what has been typed so far
    */
-  suggestCities(query: string): Observable<CitySuggestion[]> {
+  suggestCities(query: string, area?: SuggestionArea): Observable<CitySuggestion[]> {
     return this.http
       .get<CitySuggestionsResponse>(`${this.apiUrl}/cities`, {
-        params: new HttpParams().set('q', query),
+        params: this.suggestionParams(query, area),
       })
       .pipe(map((response) => response.suggestions));
   }
@@ -50,12 +57,19 @@ export class GeocodeService {
   /**
    * Find attractions whose name matches what has been typed so far
    */
-  suggestAttractions(query: string): Observable<AttractionSuggestion[]> {
+  suggestAttractions(query: string, area?: SuggestionArea): Observable<AttractionSuggestion[]> {
     return this.http
       .get<AttractionSuggestionsResponse>(`${this.apiUrl}/attractions`, {
-        params: new HttpParams().set('q', query),
+        params: this.suggestionParams(query, area),
       })
       .pipe(map((response) => response.suggestions));
+  }
+
+  private suggestionParams(query: string, area?: SuggestionArea): HttpParams {
+    let params = new HttpParams().set('q', query);
+    if (area?.countryId) params = params.set('country_id', area.countryId);
+    if (area?.stateId) params = params.set('state_id', area.stateId);
+    return params;
   }
 
   /**
