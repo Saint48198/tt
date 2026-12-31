@@ -76,7 +76,7 @@ describe('Entity tab of the photo editor', () => {
   const addSuggestedAttraction = vi.fn();
   const findPlace = vi.fn();
   const guessCity = vi.fn();
-  const guessAttraction = vi.fn();
+  const guessAttractions = vi.fn();
   const suggestCities = vi.fn();
   const suggestAttractions = vi.fn();
   const close = vi.fn();
@@ -95,7 +95,7 @@ describe('Entity tab of the photo editor', () => {
     suggestCities.mockReset().mockReturnValue(of([maine]));
     suggestAttractions.mockReset().mockReturnValue(of([tower]));
     guessCity.mockReset();
-    guessAttraction.mockReset();
+    guessAttractions.mockReset();
     updatePhoto.mockReturnValue(of({ message: '' }));
     addSuggestedCity.mockReturnValue(of({ id: 90 }));
     addSuggestedAttraction.mockReturnValue(of({ id: 91 }));
@@ -128,7 +128,7 @@ describe('Entity tab of the photo editor', () => {
             suggestAttractions,
             findPlace,
             guessCity,
-            guessAttraction,
+            guessAttractions,
           },
         },
         { provide: WikidataService, useValue: { describe: (found: object[]) => of(found) } },
@@ -360,15 +360,15 @@ describe('Entity tab of the photo editor', () => {
     const button = () =>
       fixture.nativeElement.querySelector('app-attraction-field .field-link') as HTMLButtonElement;
     async function guess(answer: Observable<unknown>) {
-      guessAttraction.mockReturnValue(answer);
+      guessAttractions.mockReturnValue(answer);
       button().click();
       await fixture.whenStable();
     }
 
     it('replaces the selected attraction with one of our attractions', async () => {
       fixture.componentInstance.state.linkAttraction(50, 'Livraria Lello');
-      await guess(of({ listed, source: 'photos' }));
-      expect(guessAttraction).toHaveBeenCalledWith(41.15, -8.61, 9);
+      await guess(of([{ listed, source: 'photos', km: 5, inside: true }]));
+      expect(guessAttractions).toHaveBeenCalledWith(41.15, -8.61, 9);
       expect(await (await link()).getValue()).toBe('Yellowstone National Park');
       expect(text()).toContain('Guessed from photos nearby.');
       await save();
@@ -376,11 +376,36 @@ describe('Entity tab of the photo editor', () => {
     });
 
     it('adds a guessed attraction that is new when the photo is saved', async () => {
-      await guess(of({ found: tower, source: 'location' }));
+      await guess(of([{ found: tower, source: 'location', km: 1, inside: false }]));
       expect(text()).toContain('Belem Tower will be added to Attractions when you save.');
       await save();
       expect(addSuggestedAttraction).toHaveBeenCalledWith({ place_id: 'R1' });
       expect(saved()).toMatchObject({ attraction_id: 91, country_id: 2, city_id: null });
+    });
+
+    it('lists the attractions with their distance if more than one fits', async () => {
+      fixture.componentInstance.state.linkAttraction(50, 'Livraria Lello');
+      await guess(
+        of([
+          { listed, source: 'photos', km: 43.5, inside: true },
+          { found: tower, source: 'location', km: 0.02, inside: false },
+          { found: { ...tower, name: 'Gate' }, source: 'location', km: 1, inside: false },
+        ])
+      );
+      // Nothing changes until one is picked.
+      expect(await (await link()).getValue()).toBe('Livraria Lello');
+      const items = () => Array.from(document.querySelectorAll<HTMLElement>('.mat-mdc-menu-item'));
+      expect(items().map((item) => item.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'Yellowstone National Park 27 mi, photo is inside',
+        'Belem Tower 70 ft, new',
+        'Gate 0.6 mi, new',
+      ]);
+      items()[0].click();
+      await fixture.whenStable();
+      expect(await (await link()).getValue()).toBe('Yellowstone National Park');
+      expect(items()).toHaveLength(0);
+      await save();
+      expect(saved()).toMatchObject({ attraction_id: 60 });
     });
 
     it('keeps the attraction if none is found', async () => {
@@ -396,7 +421,7 @@ describe('Entity tab of the photo editor', () => {
       await guess(answer);
       expect(button().disabled).toBe(true);
       await pick('attraction', 'belem', /Belem Tower/);
-      answer.next({ listed, source: 'photos' });
+      answer.next([{ listed, source: 'photos', km: 5, inside: true }]);
       expect(await (await link()).getValue()).toBe('Belem Tower');
     });
   });

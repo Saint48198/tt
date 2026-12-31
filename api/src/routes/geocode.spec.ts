@@ -507,35 +507,65 @@ describe('attraction guess', () => {
   /** The borders of the attractions, by name: from this latitude to the next */
   let borders: Record<string, [number, number]> | undefined;
   let famous: object[];
+  /** The US parks around a point, by latitude */
+  let parks: Record<string, [name: string, type: string][]> | undefined;
+
+  /** The US stadiums near the photo */
+  let stadiums: [id: string, name: string, lat: number][] | undefined;
 
   beforeEach(() => {
     process.env.OPEN_TRIP_MAP_KEY = 'test-key';
     [near, attractions, borders, famous] = [[], [], {}, []];
+    parks = {};
+    stadiums = [];
     (db.all as jest.Mock).mockImplementation(async (sql: string) =>
       sql.includes('FROM photos') ? near : attractions
     );
-    lookup.mockImplementation(async (url: string, { params }: { params: { q: string } }) => {
-      if (!url.includes('nominatim')) return { data: famous };
-      if (!borders) throw new Error('down');
-      if (!borders[params.q]) return { data: [{ lat: '44', lon: '-110' }] };
-      const [south, north] = borders[params.q];
-      const ring = [
-        [-111, south],
-        [-109, south],
-        [-109, north],
-        [-111, north],
-        [-111, south],
-      ];
-      const geojson = { type: 'Polygon', coordinates: [ring] };
-      return { data: [{ lat: '44', lon: '-110', geojson }] };
-    });
+    lookup.mockImplementation(
+      async (url: string, { params }: { params: { q: string; geometry?: string } }) => {
+        if (url.includes('PADUS')) {
+          const found = parks?.[params.geometry?.split(',')[1] ?? ''] ?? [];
+          const features = found.map(([name, type]) => ({
+            attributes: { OBJECTID: 7, Unit_Nm: name, Des_Tp: type },
+            centroid: { x: -110.1, y: 44.1 },
+          }));
+          // It answers with status 200 when it fails.
+          return { data: parks ? { features } : { error: { code: 500 } } };
+        }
+        if (url.includes('wikidata')) {
+          if (!stadiums) throw new Error('down');
+          const bindings = stadiums.map(([id, name, lat]) => ({
+            venue: { value: `http://www.wikidata.org/entity/${id}` },
+            name: { value: name },
+            at: { value: `Point(-110 ${lat})` },
+          }));
+          return { data: { results: { bindings } } };
+        }
+        if (!url.includes('nominatim')) return { data: famous };
+        if (!borders) throw new Error('down');
+        if (!borders[params.q]) return { data: [{ lat: '44', lon: '-110' }] };
+        const [south, north] = borders[params.q];
+        const ring = [
+          [-111, south],
+          [-109, south],
+          [-109, north],
+          [-111, north],
+          [-111, south],
+        ];
+        const geojson = { type: 'Polygon', coordinates: [ring] };
+        return { data: [{ lat: '44', lon: '-110', geojson }] };
+      }
+    );
   });
 
   const ask = () => request('attraction-guess?lat=44&lng=-110&photo_id=9');
-  const guess = async () => (await ask()).json();
+  const borderLookups = () => lookup.mock.calls.filter(([url]) => url.includes('nominatim')).length;
+  const guesses = async () => (await (await ask()).json()).guesses;
+  /** The best one */
+  const guess = async () => (await guesses())[0];
 
-  it('takes the attraction of the nearest photo, without a lookup', async () => {
-    near = [park(5, 'Old Town', 44)];
+  it('takes the attraction of the nearest photo', async () => {
+    near = [park(5, 'Old Town', 44, { photo_km: 0.2 })];
     expect(await guess()).toEqual({
       listed: {
         id: 5,
@@ -545,9 +575,11 @@ describe('attraction guess', () => {
         states: [{ id: 10, name: 'Virginia' }],
       },
       source: 'photos',
+      km: 0,
+      inside: false,
     });
-    expect((db.all as jest.Mock).mock.calls.slice(-1)[0][1]).toEqual([44, -110, 9, 2]);
-    expect(lookup).not.toHaveBeenCalled();
+    const sent = (db.all as jest.Mock).mock.calls.filter(([sql]) => sql.includes('FROM photos'));
+    expect(sent.slice(-1)[0][1]).toEqual([44, -110, 9, 2]);
   });
 
   it('finds the park around the photo, also far from its center, and remembers the borders', async () => {
@@ -558,9 +590,9 @@ describe('attraction guess', () => {
     ];
     borders = { 'Other Park': [44.2, 44.4], 'Big Park': [43.9, 45] };
     expect(await guess()).toMatchObject({ listed: { id: 3 }, source: 'location' });
-    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(borderLookups()).toBe(3);
     expect(await guess()).toMatchObject({ listed: { id: 3 } });
-    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(borderLookups()).toBe(3);
   });
 
   it('takes an attraction close by without known borders, and none far away', async () => {
@@ -568,6 +600,32 @@ describe('attraction guess', () => {
     expect(await guess()).toMatchObject({ listed: { id: 4 } });
     attractions = [park(5, 'Distant Museum', 44.1)];
     expect((await ask()).status).toBe(404);
+  });
+
+  it('gives every attraction that fits, with its distance, and each one once', async () => {
+    near = [park(21, 'Old Town', 44.01, { photo_km: 0.1 })];
+    attractions = [
+      park(22, 'Bridge', 44.002),
+      park(21, 'Old Town', 44.01),
+      park(23, 'Big Canyon', 44.4),
+      park(24, 'Elsewhere', 44.5),
+    ];
+    borders = { 'Old Town': [43.9, 44.1], 'Big Canyon': [43, 45] };
+    parks = { 44: [['River Park', 'LP']] };
+    famous = [{ xid: 'N5', name: 'Bridge', kinds: 'bridges', point: { lat: 44, lon: -110 } }];
+    const found = await guesses();
+    expect(
+      found.map((g: { listed?: { name: string }; found?: { name: string }; inside: boolean }) => [
+        (g.listed ?? g.found)?.name,
+        g.inside,
+      ])
+    ).toEqual([
+      ['Old Town', true],
+      ['Big Canyon', true],
+      ['Bridge', false],
+      ['River Park', true],
+    ]);
+    expect(found[1].km).toBeCloseTo(44.5, 0);
   });
 
   it('offers a well-known attraction that is not in our list', async () => {
@@ -593,5 +651,111 @@ describe('attraction guess', () => {
     expect((await ask()).status).toBe(502);
     attractions = [park(7, 'Unreachable Museum', 44.001)];
     expect(await guess()).toMatchObject({ listed: { id: 7 } });
+  });
+
+  describe('in the USA', () => {
+    it('offers the state or city park around the photo, and can look it up again', async () => {
+      parks = { 44: [['Hidden Falls State Park', 'SP']] };
+      expect(await guess()).toEqual({
+        found: {
+          id: 'PAD-7',
+          name: 'Hidden Falls State Park',
+          kind: 'State park',
+          lat: 44.1,
+          lng: -110.1,
+        },
+        source: 'location',
+        km: expect.closeTo(13.7, 0),
+        inside: true,
+      });
+      parks = {
+        44: [
+          ['Unknown', 'LP'],
+          ['River Park', 'LP'],
+        ],
+      };
+      expect(await guess()).toMatchObject({ found: { name: 'River Park', kind: 'City park' } });
+      parks = { '': [['River Park', 'LP']] };
+      expect(await geocodeService.getSuggestedAttraction('PAD-7')).toMatchObject({
+        name: 'River Park',
+      });
+      expect(lookup.mock.calls.slice(-1)[0][1].params.objectIds).toBe('7');
+      parks = {};
+      expect(await geocodeService.getSuggestedAttraction('PAD-7')).toBeUndefined();
+    });
+
+    it('uses our own attraction for the park, or one right at the photo', async () => {
+      parks = { 44: [['Belle Isle', 'LP']] };
+      attractions = [park(11, 'Some Museum', 44.005), park(12, 'Belle Isle Park', 44.02)];
+      expect(await guess()).toMatchObject({ listed: { id: 12 } });
+      attractions = [park(13, 'Another Museum', 44.005)];
+      expect(await guess()).toMatchObject({ found: { name: 'Belle Isle' } });
+      attractions = [park(14, 'Third Museum', 44.001)];
+      expect(await guess()).toMatchObject({ listed: { id: 14 } });
+    });
+
+    it('does not take a city park from a photo nearby if this photo is not in it', async () => {
+      const filed = (photo_km: number, name = 'River Park') =>
+        park(15, name, 44.01, { photo_km, photo_lat: 44.01, photo_lng: -110 });
+      parks = { 44.01: [['River Park', 'LP']] };
+      near = [filed(1.1)];
+      expect((await ask()).status).toBe(404);
+      parks = { 44: [['Hill Park', 'LP']] };
+      expect(await guess()).toMatchObject({ found: { name: 'Hill Park' } });
+      near = [filed(0.1)];
+      expect(await guess()).toMatchObject({ listed: { id: 15 }, source: 'photos' });
+      // Larger attractions are still taken from photos nearby.
+      near = [filed(1.1, 'Big Canyon')];
+      parks = {};
+      expect(await guess()).toMatchObject({ listed: { id: 15 }, source: 'photos' });
+    });
+
+    it('offers stadiums, before a park only if the photo was taken in the stadium', async () => {
+      const names = async () =>
+        (await guesses()).map(
+          (g: { listed?: { name: string }; found?: { name: string } }) =>
+            (g.listed ?? g.found)?.name
+        );
+      parks = { 44: [['River Park', 'LP']] };
+      stadiums = [
+        ['Q5', 'Far Field', 44.004],
+        ['Q4', 'Home Stadium', 44.001],
+        ['Q4', 'Home Stadium', 44.0011],
+      ];
+      famous = [
+        { xid: 'N7', name: 'Old Name', wikidata: 'Q4', kinds: 'x', point: { lat: 44, lon: -110 } },
+      ];
+      expect(await names()).toEqual(['Home Stadium', 'River Park', 'Far Field']);
+      expect(await guess()).toMatchObject({
+        found: { id: 'WD-Q4', kind: 'Stadium', wikidata: 'Q4', lat: 44.001, lng: -110 },
+      });
+      // Ours is used, but not another one with the same name.
+      attractions = [park(30, 'Far Field', 44.0045), park(31, 'Home Stadium', 44.3)];
+      const [home, , far] = await guesses();
+      expect(home).toMatchObject({ found: { id: 'WD-Q4' } });
+      expect(far).toMatchObject({ listed: { id: 30 } });
+    });
+
+    it('can look up a stadium again', async () => {
+      stadiums = [['Q4', 'Home Stadium', 44]];
+      expect(await geocodeService.getSuggestedAttraction('WD-Q4')).toMatchObject({
+        name: 'Home Stadium',
+      });
+      expect(lookup.mock.calls.slice(-1)[0][1].params.query).toContain('VALUES ?venue { wd:Q4 }');
+      stadiums = [];
+      expect(await geocodeService.getSuggestedAttraction('WD-Q4')).toBeUndefined();
+    });
+
+    it('says the lookup is down if the stadiums cannot be checked', async () => {
+      jest.spyOn(console, 'error').mockImplementation();
+      stadiums = undefined;
+      expect((await ask()).status).toBe(502);
+    });
+
+    it('says the lookup is down if the parks cannot be checked', async () => {
+      jest.spyOn(console, 'error').mockImplementation();
+      parks = undefined;
+      expect((await ask()).status).toBe(502);
+    });
   });
 });

@@ -4,6 +4,7 @@ export type {
   ReverseGeocodeResponse,
   ForwardGeocodeResponse,
   AttractionGuess,
+  AttractionGuessesResponse,
   AttractionSuggestion,
   AttractionSuggestionsResponse,
   CityGuess,

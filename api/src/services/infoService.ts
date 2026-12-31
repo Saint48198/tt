@@ -87,6 +87,12 @@ function attractionTypes(name: string, record?: AttractionRecord): string[] {
     // Not "Passport to Your National Parks", which also covers memorials and forts.
     ...(is(/\bnational park\b/i, /\bnational park\b(?! system)/i) ? ['national-park'] : []),
     ...(is(/\bstate park\b/i, /\bstate (historic )?park\b/i) ? ['state-park'] : []),
+    ...(is(
+      /\b(stadium|ballpark)\b/i,
+      /^(?!.*\b(ancient|roman|greek|defunct)\b).*\b(stadium|arena|ballpark|(sports|baseball|football|basketball) venue)\b/i
+    )
+      ? ['stadium']
+      : []),
   ];
   return types.length ? types : ['landmark'];
 }

@@ -6,6 +6,7 @@ import {
   signal,
   computed,
   OnInit,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
@@ -26,6 +27,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
@@ -46,7 +48,7 @@ import {
 } from '../../attraction-field/attraction-field.component';
 import { CityFieldComponent, PickedCity } from '../../city-field/city-field.component';
 import { PhotoEditStateService } from '../photo-edit-state.service';
-import { PlaceGuess } from './place-guess';
+import { PlaceGuess, guessedFrom } from './place-guess';
 import {
   ChangeCountryDialogComponent,
   ChangeCountryDialogResult,
@@ -71,6 +73,7 @@ export interface EntityOption {
     MatIconModule,
     MatAutocompleteModule,
     MatProgressSpinnerModule,
+    MatMenuModule,
     MatTooltipModule,
     MatDialogModule,
     MatSnackBarModule,
@@ -107,12 +110,20 @@ export class EntityTabComponent implements OnInit {
   readonly cityGuess = new PlaceGuess<CityGuess>('city', (city) => {
     if (city.country_id === null) return `${city.name}, ${city.country}: country not in list.`;
     this.linkPicked(city);
-    return '';
+    return guessedFrom(city.source);
   });
-  readonly attractionGuess = new PlaceGuess<AttractionGuess>('attraction', (guess) => {
-    this.linkPickedAttraction(guess);
-    return '';
+  readonly attractionGuess = new PlaceGuess<AttractionGuess[]>('attraction', (guesses) => {
+    if (guesses.length > 1) {
+      this.attractionChoices.set(guesses);
+      this.attractionMenu()?.openMenu();
+      return 'More than one fits. Pick one.';
+    }
+    this.linkPickedAttraction(guesses[0]);
+    return guessedFrom(guesses[0].source);
   });
+  /** The attractions that fit, if there is more than one */
+  readonly attractionChoices = signal<AttractionGuess[]>([]);
+  private readonly attractionMenu = viewChild(MatMenuTrigger);
   readonly hasLocation = computed(
     () => this.state.latitude() !== null && this.state.longitude() !== null
   );
@@ -313,7 +324,17 @@ export class EntityTabComponent implements OnInit {
   guessAttraction(): void {
     const { lat, lng, id } = this.photoPoint();
     if (lat === null || lng === null) return;
-    this.attractionGuess.start(this.geocodeService.guessAttraction(lat, lng, id));
+    this.attractionGuess.start(this.geocodeService.guessAttractions(lat, lng, id));
+  }
+
+  /** Such as "0.4 mi, photo is inside" */
+  distance({ km, inside }: AttractionGuess): string {
+    const miles = km / 1.609344;
+    const text =
+      miles < 0.1
+        ? `${Math.round(miles * 528) * 10} ft`
+        : `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`;
+    return inside ? `${text}, photo is inside` : text;
   }
 
   onAttractionPicked(picked: PickedAttraction): void {

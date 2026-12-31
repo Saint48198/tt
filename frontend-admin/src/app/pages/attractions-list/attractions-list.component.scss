@@ -181,6 +181,11 @@
     --mdc-chip-elevated-container-color: #e0e7ff;
     --mdc-chip-label-text-color: #3730a3;
   }
+
+  &[data-slug='stadium'] {
+    --mdc-chip-elevated-container-color: #ede9fe;
+    --mdc-chip-label-text-color: #5b21b6;
+  }
 }
 
 .disabled-row {

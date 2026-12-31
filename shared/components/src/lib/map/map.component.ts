@@ -24,7 +24,7 @@ export interface MapMarker {
   /** HTML. Pass any data in it through escapeHtml first. */
   popup?: string;
   onClick?: () => void;
-  color?: 'gold' | 'green' | 'light-green' | 'red';
+  color?: 'gold' | 'green' | 'light-green' | 'red' | 'purple';
   icon?: L.Icon | L.DivIcon;
 }
 

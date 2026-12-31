@@ -138,9 +138,10 @@ router.get(
 router.get(
   '/api/geocode/attraction-guess',
   requireUser,
-  answerGuess('attraction', (lat, lng, photoId) =>
-    geocodeService.guessAttraction(lat, lng, photoId)
-  )
+  answerGuess('attraction', async (lat, lng, photoId) => {
+    const guesses = await geocodeService.guessAttractions(lat, lng, photoId);
+    return guesses.length > 0 ? { guesses } : undefined;
+  })
 );
 
 export default router;

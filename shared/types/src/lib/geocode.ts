@@ -40,7 +40,7 @@ export interface CitySuggestion {
 
 /** An attraction found by the attraction lookup. */
 export interface AttractionSuggestion {
-  /** OpenTripMap id, with which the API can look the attraction up again */
+  /** OpenTripMap id, PAD- and the id of a US park, or WD- and the Wikidata id of a US stadium, with which the API can look the attraction up again */
   id: string;
   name: string;
   /** What kind of attraction it is, such as "Museums" */
@@ -60,6 +60,10 @@ export interface AttractionSuggestion {
 export type AttractionGuess = {
   /** What the guess is based on: the attraction of other photos, or the place lookup */
   source: 'photos' | 'location';
+  /** How far the photo is from the attraction's point on the map, in kilometers */
+  km: number;
+  /** Whether the photo is known to be within the borders of the attraction */
+  inside: boolean;
 } & (
   | {
       listed: {
@@ -73,6 +77,11 @@ export type AttractionGuess = {
     }
   | { found: AttractionSuggestion; listed?: undefined }
 );
+
+/** Every attraction that fits, the best guess first */
+export interface AttractionGuessesResponse {
+  guesses: AttractionGuess[];
+}
 
 export interface AttractionSuggestionsResponse {
   suggestions: AttractionSuggestion[];

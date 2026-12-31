@@ -126,6 +126,10 @@
     &.marker-red {
       filter: hue-rotate(145deg) saturate(1.3);
     }
+
+    &.marker-purple {
+      filter: hue-rotate(65deg);
+    }
   }
 
   .leaflet-container {

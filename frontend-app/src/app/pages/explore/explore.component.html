@@ -231,6 +231,16 @@
             <button
               type="button"
               class="legend-filter"
+              [attr.aria-pressed]="attractionFilters().includes('purple')"
+              (click)="toggleAttractionFilter('purple')"
+            >
+              <span class="legend-pin purple" aria-hidden="true"></span> Stadium
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="legend-filter"
               [attr.aria-pressed]="attractionFilters().includes('blue')"
               (click)="toggleAttractionFilter('blue')"
             >

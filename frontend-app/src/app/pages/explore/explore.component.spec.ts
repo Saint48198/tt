@@ -106,6 +106,11 @@ describe('Explore map', () => {
         filter: 'hue-rotate(145deg) saturate(1.3)',
       },
       {
+        label: 'Stadium',
+        classes: ['legend-pin', 'purple'],
+        filter: 'hue-rotate(65deg)',
+      },
+      {
         label: 'Other or multiple types',
         classes: ['legend-pin'],
         filter: 'none',
@@ -181,7 +186,16 @@ describe('Explore map', () => {
     const nationalPark = { id: 2, name: 'National Park', slug: 'national-park' };
     const statePark = { id: 3, name: 'State Park', slug: 'state-park' };
     const landmark = { id: 4, name: 'Landmark', slug: 'landmark' };
-    const types = [[unesco], [nationalPark], [statePark], [landmark], [unesco, landmark], []];
+    const stadium = { id: 5, name: 'Stadium', slug: 'stadium' };
+    const types = [
+      [unesco],
+      [nationalPark],
+      [statePark],
+      [landmark],
+      [stadium],
+      [unesco, landmark],
+      [],
+    ];
     component.attractions.set(
       types.map((types, index) => ({
         id: index + 1,
@@ -227,6 +241,12 @@ describe('Explore map', () => {
         'rgb(153, 27, 27)',
         'M3 22V8h4V3h10v5h4v14H3Zm6-17v2h2V5H9Zm4 0v2h2V5h-2ZM5 10v2h2v-2H5Zm4 0v2h2v-2H9Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2ZM5 15v2h2v-2H5Zm4 0v2h2v-2H9Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2Zm-7 4v3h4v-3h-4Z',
       ],
+      [
+        'stadium',
+        'rgb(237, 233, 254)',
+        'rgb(91, 33, 182)',
+        'M12 7C6.5 7 2 8.8 2 11v6c0 2.2 4.5 4 10 4s10-1.8 10-4v-6c0-2.2-4.5-4-10-4Zm0 2c4.4 0 7.5 1.1 7.5 2.2s-3.1 2.2-7.5 2.2-7.5-1.1-7.5-2.2S7.6 9 12 9ZM5.2 15.5v3.2l1.8.5V16zM9 16.3v3.2l1.9.1v-3.2zM13.1 16.4v3.2l1.9-.1v-3.2zM17 16v3.2l1.8-.5v-3.2zM5 1v6l1.5-.4V4.5L10 3 5 1Zm9 0v5l1.5.1V4.5L19 3l-5-2Z',
+      ],
       ['globe', 'rgb(219, 234, 254)', 'rgb(30, 64, 175)', 'M3 12h18M5 6.8h14M5 17.2h14'],
       ['globe', 'rgb(219, 234, 254)', 'rgb(30, 64, 175)', 'M3 12h18M5 6.8h14M5 17.2h14'],
     ];
@@ -265,6 +285,7 @@ describe('Explore map', () => {
     const nationalPark = { id: 2, name: 'National Park', slug: 'national-park' };
     const statePark = { id: 3, name: 'State Park', slug: 'state-park' };
     const landmark = { id: 4, name: 'Landmark', slug: 'landmark' };
+    const stadium = { id: 5, name: 'Stadium', slug: 'stadium' };
     const attractions = [
       { id: 1, name: 'Heritage', lat: 10, lng: 1, last_visited: '2024-06-01', types: [unesco] },
       {
@@ -309,6 +330,7 @@ describe('Explore map', () => {
         last_visited: '2024-06-01',
         types: [landmark, unesco],
       },
+      { id: 9, name: 'Stadium', lat: 85, lng: 9, last_visited: '2024-06-01', types: [stadium] },
     ];
     component.selectedCountry.set({ id: 1, name: 'Example' });
     component.level.set('attractions');
@@ -326,6 +348,7 @@ describe('Explore map', () => {
       undefined,
       'red',
       undefined,
+      'purple',
     ]);
 
     const classes = new Map<number, DOMTokenList>();
@@ -341,6 +364,7 @@ describe('Explore map', () => {
     expect(classes.get(20)?.contains('marker-green')).toBe(true);
     expect(classes.get(40)?.contains('marker-light-green')).toBe(true);
     expect(classes.get(70)?.contains('marker-red')).toBe(true);
+    expect(classes.get(85)?.contains('marker-purple')).toBe(true);
     const landmarkTag = requireValue(
       (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
         'app-entity-list .tag-landmark'
@@ -401,6 +425,7 @@ describe('Explore map', () => {
     const nationalPark = { id: 2, name: 'National Park', slug: 'national-park' };
     const statePark = { id: 3, name: 'State Park', slug: 'state-park' };
     const landmark = { id: 4, name: 'Landmark', slug: 'landmark' };
+    const stadium = { id: 5, name: 'Stadium', slug: 'stadium' };
     component.attractions.set([
       { id: 1, name: 'Heritage', lat: 10, lng: 1, last_visited: '2024-06-01', types: [unesco] },
       {
@@ -429,6 +454,7 @@ describe('Explore map', () => {
       },
       { id: 5, name: 'Other', lat: 50, lng: 5, last_visited: '2024-06-01' },
       { id: 6, name: 'Landmark', lat: 60, lng: 6, last_visited: '2024-06-01', types: [landmark] },
+      { id: 9, name: 'Stadium', lat: 62, lng: 9, last_visited: '2024-06-01', types: [stadium] },
       { id: 7, name: 'Unvisited Heritage', lat: 65, lng: 7, types: [unesco] },
       { id: 8, name: 'Unvisited Landmark', lat: 66, lng: 8, types: [landmark] },
     ]);
@@ -444,7 +470,7 @@ describe('Explore map', () => {
       );
     const total = () =>
       root.querySelector('.entity-total')?.textContent?.trim().replace(/\s+/g, ' ');
-    expect(total()).toBe('Total: 6');
+    expect(total()).toBe('Total: 7');
     const header = requireValue(root.querySelector('.explore-header'), '.explore-header');
     expect(header.lastElementChild).toBe(root.querySelector('.entity-total'));
     expect(
@@ -456,7 +482,8 @@ describe('Explore map', () => {
       ['Heritage', 'National Park'],
       ['Heritage', 'National Park', 'State Park'],
       ['Heritage', 'National Park', 'State Park', 'Landmark'],
-      ['Heritage', 'National Park', 'State Park', 'Both', 'Other', 'Landmark'],
+      ['Heritage', 'National Park', 'State Park', 'Landmark', 'Stadium'],
+      ['Heritage', 'National Park', 'State Park', 'Both', 'Other', 'Landmark', 'Stadium'],
     ].entries()) {
       legendButtons[index].click();
       fixture.detectChanges();
@@ -473,25 +500,26 @@ describe('Explore map', () => {
       expect(renderedPins).toHaveLength(expected.length);
     }
 
-    legendButtons[4].click();
+    legendButtons[5].click();
     fixture.detectChanges();
-    expect(legendButtons[4].getAttribute('aria-pressed')).toBe('false');
-    expect(names()).toEqual(['Heritage', 'National Park', 'State Park', 'Landmark']);
-    expect(total()).toBe('Total: 4');
-    expect(map.markers).toHaveLength(4);
+    expect(legendButtons[5].getAttribute('aria-pressed')).toBe('false');
+    expect(names()).toEqual(['Heritage', 'National Park', 'State Park', 'Landmark', 'Stadium']);
+    expect(total()).toBe('Total: 5');
+    expect(map.markers).toHaveLength(5);
 
     legendButtons[0].click();
     legendButtons[1].click();
     legendButtons[3].click();
+    legendButtons[4].click();
     fixture.detectChanges();
     expect(names()).toEqual(['State Park']);
     expect(total()).toBe('Total: 1');
     expect(map.markers.map((marker) => marker.title)).toEqual(['State Park']);
     legendButtons[2].click();
     fixture.detectChanges();
-    expect(names()).toHaveLength(6);
-    expect(total()).toBe('Total: 6');
-    expect(map.markers).toHaveLength(6);
+    expect(names()).toHaveLength(7);
+    expect(total()).toBe('Total: 7');
+    expect(map.markers).toHaveLength(7);
 
     legendButtons[0].click();
     legendButtons[1].click();
@@ -501,11 +529,11 @@ describe('Explore map', () => {
       '.clear-attraction-filter'
     ).click();
     fixture.detectChanges();
-    expect(names()).toHaveLength(6);
-    expect(total()).toBe('Total: 6');
-    expect(map.markers).toHaveLength(6);
+    expect(names()).toHaveLength(7);
+    expect(total()).toBe('Total: 7');
+    expect(map.markers).toHaveLength(7);
     expect(legendButtons.map((button) => button.getAttribute('aria-pressed'))).toEqual(
-      Array(5).fill('false')
+      Array(6).fill('false')
     );
   });
 

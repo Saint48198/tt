@@ -13,6 +13,8 @@ export function attractionMarkerColor(attraction: Attraction): MapMarker['color'
       return 'light-green';
     case 'landmark':
       return 'red';
+    case 'stadium':
+      return 'purple';
     default:
       return undefined;
   }

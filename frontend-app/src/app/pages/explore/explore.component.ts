@@ -1099,6 +1099,8 @@ export class ExploreComponent implements OnInit, OnDestroy {
         return 'tree';
       case 'red':
         return 'building';
+      case 'purple':
+        return 'stadium';
       default:
         return 'globe';
     }

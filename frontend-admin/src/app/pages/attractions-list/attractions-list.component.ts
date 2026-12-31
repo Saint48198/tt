@@ -24,7 +24,6 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -34,6 +33,7 @@ import { CountriesService } from '../../services/countries.service';
 import { Attraction, AttractionListParams, AttractionListResponse, Country } from '@shared/types';
 import { VisitsService } from '../../services/visits.service';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
+import { FilterComboBoxComponent } from '../../components/filter-combo-box/filter-combo-box.component';
 import { ListPage } from '../../utils/list-page';
 
 @Component({
@@ -56,10 +56,10 @@ import { ListPage } from '../../utils/list-page';
     MatChipsModule,
     MatFormFieldModule,
     MatInputModule,
-    MatSelectModule,
     MatSlideToggleModule,
     MatButtonToggleModule,
     MatDialogModule,
+    FilterComboBoxComponent,
   ],
   templateUrl: './attractions-list.component.html',
   styleUrl: './attractions-list.component.scss',

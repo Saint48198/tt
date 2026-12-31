@@ -93,6 +93,7 @@
     (removed)="onAttractionRemoved()"
   >
     <button
+      #guessLink
       type="button"
       class="field-link"
       [disabled]="!hasLocation() || attractionGuess.busy()"
@@ -101,7 +102,21 @@
     >
       {{ attractionGuess.busy() ? 'Guessing…' : 'Guess attraction' }}
     </button>
+    <!-- Opens when more than one attraction fits, so it is not on the button. -->
+    <span
+      [matMenuTriggerFor]="attractionMenu"
+      [matMenuTriggerRestoreFocus]="false"
+      (menuClosed)="guessLink.focus()"
+    ></span>
   </app-attraction-field>
+  <mat-menu #attractionMenu="matMenu" xPosition="before">
+    @for (choice of attractionChoices(); track $index) {
+      <button mat-menu-item type="button" (click)="onAttractionPicked(choice)">
+        {{ (choice.listed ?? choice.found)?.name }}
+        <span class="choice-detail"> {{ distance(choice) }}{{ choice.found ? ', new' : '' }} </span>
+      </button>
+    }
+  </mat-menu>
 
   @if (state.newCity() || state.newAttraction()) {
     <p class="new-places" aria-live="polite">
@@ -123,6 +138,10 @@
     <a href="https://opentripmap.com" target="_blank" rel="noopener noreferrer">OpenTripMap</a>, ©
     <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer"
       >OpenStreetMap contributors</a
-    >.
+    >. US state and city parks from
+    <a href="https://doi.org/10.5066/P96WBCHS" target="_blank" rel="noopener noreferrer"
+      >USGS PAD-US</a
+    >. US stadiums from
+    <a href="https://www.wikidata.org" target="_blank" rel="noopener noreferrer">Wikidata</a>.
   </p>
 </div>

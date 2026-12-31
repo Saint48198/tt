@@ -13,6 +13,7 @@ export interface ExploreTileData {
     | 'tree'
     | 'mountain'
     | 'building'
+    | 'stadium'
     | 'globe'
     | 'photo-map';
   tags?: { id: number; name: string; slug: string }[];

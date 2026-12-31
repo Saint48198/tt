@@ -99,5 +99,7 @@ describe('attraction facts', () => {
     jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
     const facts = await infoService.getAttractionFacts({ ...tower, name: 'Elm State Park' });
     expect(facts).toEqual({ title: null, types: ['state-park'], description: undefined });
+    const stadium = await infoService.getAttractionFacts({ ...tower, name: 'Elm Stadium' });
+    expect(stadium.types).toEqual(['stadium']);
   });
 });

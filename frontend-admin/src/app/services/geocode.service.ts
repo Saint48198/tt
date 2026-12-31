@@ -10,6 +10,7 @@ export interface SuggestionArea {
 
 import {
   AttractionGuess,
+  AttractionGuessesResponse,
   AttractionSuggestion,
   AttractionSuggestionsResponse,
   CityGuess,
@@ -91,12 +92,18 @@ export class GeocodeService {
   }
 
   /**
-   * Guess the attraction at which a photo was taken
+   * Find the attractions at which a photo may have been taken, the best guess first
    */
-  guessAttraction(lat: number, lng: number, photoId?: number | null): Observable<AttractionGuess> {
-    return this.http.get<AttractionGuess>(`${this.apiUrl}/attraction-guess`, {
-      params: this.guessParams(lat, lng, photoId),
-    });
+  guessAttractions(
+    lat: number,
+    lng: number,
+    photoId?: number | null
+  ): Observable<AttractionGuess[]> {
+    return this.http
+      .get<AttractionGuessesResponse>(`${this.apiUrl}/attraction-guess`, {
+        params: this.guessParams(lat, lng, photoId),
+      })
+      .pipe(map(({ guesses }) => guesses));
   }
 
   private guessParams(lat: number, lng: number, photoId?: number | null): HttpParams {

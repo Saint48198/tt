@@ -308,20 +308,99 @@ const ATTRACTION_COLUMNS = `
     '[]'
   ) AS states`;
 
-const toAttractionGuess = (
-  { id, name, country_id, country_name, states }: AttractionRow,
-  source: AttractionGuess['source']
-): AttractionGuess => ({ listed: { id, name, country_id, country_name, states }, source });
-
 // How far a photo can be from what the guess of an attraction is based on, in kilometers.
 // Attractions such as parks are larger than most cities.
 const NEAR_ATTRACTION_PHOTO_KM = 2;
+/** A photo this close is surer than the borders of a park. */
+const SAME_SPOT_KM = 0.25;
+const RIGHT_AT_ATTRACTION_KM = 0.3;
 const AT_ATTRACTION_KM = 1;
 const AT_NEW_ATTRACTION_KM = 0.3;
 /** The point of a large park can be more than 100 km from a photo taken in it. */
 const SAME_ATTRACTION_KM = 200;
 /** Each takes a lookup of about a second the first time. */
 const MAX_BORDERS_CHECKED = 4;
+const MAX_FAMOUS = 3;
+/** Stadiums are large, so a photo of one can be taken this far from its center. */
+const AT_STADIUM_KM = 0.5;
+/** This close, the photo was taken in the stadium. */
+const IN_STADIUM_KM = 0.15;
+/** Many stadiums have the same name, such as Memorial Stadium. */
+const SAME_STADIUM_KM = 1;
+const MAX_GUESSES = 10;
+
+/** A state or city park in the USA */
+interface UsPark {
+  id: number;
+  name: string;
+  kind: 'State park' | 'City park';
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Codes for parks and recreation areas of a state, and for parks, recreation areas and nature
+ * areas of a city, county or park district. Closed areas and other owners are left out.
+ */
+const US_PARKS = `Des_Tp IN ('SP','SREC','LP','LREC','LCA')
+  AND Mang_Type IN ('STAT','LOC','DIST','JNT') AND Pub_Access <> 'XA'`;
+const US_PARK_ID = /^PAD-(\d+)$/;
+
+/** Includes parts of other countries, for which no parks are found. */
+const isAroundUsa = (lat: number, lng: number) => lat > 17 && lat < 72 && lng > -180 && lng < -64;
+
+/** "Belle Isle" and "Belle Isle Park" are the same park. */
+const parkName = (name: string) =>
+  letters(plainText(name).replace(/ (state |city |county )?park$/, ''));
+const isPark = ({ name, aliases }: AttractionRow, park: UsPark) =>
+  [name, ...aliases].some((known) => parkName(known) === parkName(park.name));
+
+const fromUsPark = ({ id, name, kind, lat, lng }: UsPark): AttractionSuggestion => ({
+  id: `PAD-${id}`,
+  name,
+  kind,
+  lat,
+  lng,
+});
+
+/** A stadium or arena in the USA */
+interface UsStadium {
+  /** Wikidata id, such as Q753529 */
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+const US_STADIUM_ID = /^WD-(Q\d+)$/;
+/** NFL, MLB, American League, National League, NBA, WNBA, NHL, MLS and NWSL */
+const US_PRO_LEAGUES =
+  'wd:Q1215884 wd:Q1163715 wd:Q465469 wd:Q858082 wd:Q155223 wd:Q2593221 wd:Q1215892 wd:Q18543 wd:Q1101443';
+/**
+ * Sports venues in the USA that still exist, and are the home of a team in one of these leagues,
+ * in a college conference or in the NCAA. The league can be that of the club the team is part of.
+ */
+const US_STADIUMS = `
+  ?venue wdt:P17 wd:Q30; wdt:P31/wdt:P279* wd:Q1076486; rdfs:label ?name.
+  FILTER(LANG(?name) = "en")
+  FILTER NOT EXISTS { ?venue wdt:P576|wdt:P3999 ?closed }
+  ?team wdt:P115|^wdt:P466 ?venue.
+  FILTER NOT EXISTS { ?team wdt:P576 ?ended }
+  ?team wdt:P361?/wdt:P118 ?league.
+  { VALUES ?league { ${US_PRO_LEAGUES} } }
+  UNION { VALUES ?conference { wd:Q2992826 wd:Q67476316 } ?league wdt:P31 ?conference }
+  UNION { ?league rdfs:label ?title. FILTER(LANG(?title) = "en" && STRSTARTS(?title, "NCAA ")) }`;
+
+const fromUsStadium = ({ id, name, lat, lng }: UsStadium): AttractionSuggestion => ({
+  id: `WD-${id}`,
+  name,
+  kind: 'Stadium',
+  wikidata: id,
+  lat,
+  lng,
+});
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : error);
 
 const PUERTO_RICO = 'Puerto Rico';
 
@@ -338,6 +417,10 @@ class GeocodeService {
   private readonly attractionSearchUrl = 'https://api.opentripmap.com/0.1/en/places/autosuggest';
   private readonly attractionsNearUrl = 'https://api.opentripmap.com/0.1/en/places/radius';
   private readonly attractionByIdUrl = 'https://api.opentripmap.com/0.1/en/places/xid';
+  // The Protected Areas Database of the U.S. Geological Survey. It is in the public domain.
+  private readonly usParksUrl =
+    'https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services/Manager_Type_PADUS/FeatureServer/0/query';
+  private readonly wikidataUrl = 'https://query.wikidata.org/sparql';
   private readonly userAgent = 'TripTracker/1.0';
   /** Borders by area or attraction. They hardly change, and Nominatim asks not to repeat lookups. */
   private readonly borders = new Map<string, Promise<Border>>();
@@ -525,6 +608,19 @@ class GeocodeService {
    * Look up one suggested attraction again by its id. Undefined if it is not an attraction.
    */
   public async getSuggestedAttraction(id: string): Promise<AttractionSuggestion | undefined> {
+    const usPark = US_PARK_ID.exec(id);
+    if (usPark) {
+      const [park] = await this.findUsParks({ objectIds: usPark[1] });
+      return park && fromUsPark(park);
+    }
+    const usStadium = US_STADIUM_ID.exec(id);
+    if (usStadium) {
+      const [stadium] = await this.findUsStadiums(
+        `VALUES ?venue { wd:${usStadium[1]} } ?venue wdt:P625 ?at.`
+      );
+      return stadium && fromUsStadium(stadium);
+    }
+
     const { data, status } = await axios.get<OpenTripMapPlace>(
       `${this.attractionByIdUrl}/${encodeURIComponent(id)}`,
       {
@@ -709,66 +805,245 @@ class GeocodeService {
   }
 
   /**
-   * Guess the attraction at which a photo was taken. Undefined if there is none nearby. The
-   * photo itself is left out, because its attraction can be wrong.
+   * Guess at which attraction a photo was taken. More than one can fit, such as a museum in an
+   * old town, so this gives all of them, the best guess first. The photo itself is left out,
+   * because its attraction can be wrong.
    */
-  public async guessAttraction(
+  public async guessAttractions(
     lat: number,
     lng: number,
     photoId?: number
-  ): Promise<AttractionGuess | undefined> {
-    // The surest, because it is how the photos are filed: at an old town as a whole, for
-    // example, and not at each sight in it.
-    const [filed] = await db.all<AttractionRow>(
-      `SELECT ${ATTRACTION_COLUMNS}
-       FROM photos p
-       JOIN attractions a ON a.id = p.attraction_id AND a.disabled_date IS NULL
-       JOIN countries co ON co.id = a.country_id
-       ${PHOTO_DISTANCE}
-       WHERE p.disabled_date IS NULL AND p.id IS DISTINCT FROM $3::int AND km <= $4
-       ORDER BY km, p.id
-       LIMIT 1`,
-      [lat, lng, photoId ?? null, NEAR_ATTRACTION_PHOTO_KM]
-    );
-    if (filed) return toAttractionGuess(filed, 'photos');
+  ): Promise<AttractionGuess[]> {
+    const failures: unknown[] = [];
+    const orNothing = <T>(lookUp: Promise<T[]>) =>
+      lookUp.catch((error): T[] => {
+        console.error('Part of the attraction guess failed:', messageOf(error));
+        failures.push(error);
+        return [];
+      });
 
-    const rows = await db.all<AttractionRow>(
-      `SELECT ${ATTRACTION_COLUMNS}
-       FROM attractions a
-       JOIN countries co ON co.id = a.country_id
-       WHERE a.disabled_date IS NULL`
-    );
+    const [filed, rows] = await Promise.all([
+      this.filedNear(lat, lng, photoId),
+      db.all<AttractionRow>(
+        `SELECT ${ATTRACTION_COLUMNS}
+         FROM attractions a
+         JOIN countries co ON co.id = a.country_id
+         WHERE a.disabled_date IS NULL`
+      ),
+    ]);
     const nearest = rows
       .map((row) => ({ row, km: distanceKm(lat, lng, row.lat, row.lng) }))
       .filter(({ km }) => km <= SAME_ATTRACTION_KM)
       .sort((a, b) => a.km - b.km);
 
-    let failure: unknown;
-    for (const { row } of nearest.slice(0, MAX_BORDERS_CHECKED)) {
-      try {
-        if (isWithin(await this.getAttractionBorder(row), lat, lng)) {
-          return toAttractionGuess(row, 'location');
+    let bordersFailed = false;
+    const around = async () => {
+      const found: AttractionRow[] = [];
+      for (const { row } of nearest.slice(0, MAX_BORDERS_CHECKED)) {
+        try {
+          if (isWithin(await this.getAttractionBorder(row), lat, lng)) found.push(row);
+        } catch (error) {
+          failures.push(error);
+          bordersFailed = true;
+          break;
         }
-      } catch (error) {
-        failure = error;
-        break;
       }
+      return found;
+    };
+    const [parks, inside, famous, stadiums] = await Promise.all([
+      orNothing(this.usParksAround(lat, lng)),
+      around(),
+      orNothing(this.famousPlacesAt(lat, lng)),
+      orNothing(this.usStadiumsNear(lat, lng)),
+    ]);
+
+    const guesses = new Map<string, AttractionGuess>();
+    const add = (source: AttractionGuess['source'], row: AttractionRow) => {
+      const key = String(row.id);
+      if (guesses.has(key)) return;
+      const { id, name, country_id, country_name, states } = row;
+      guesses.set(key, {
+        listed: { id, name, country_id, country_name, states },
+        source,
+        km: distanceKm(lat, lng, row.lat, row.lng),
+        inside: inside.some((other) => other.id === id) || parks.some((park) => isPark(row, park)),
+      });
+    };
+    const addNew = (found: AttractionSuggestion, isInside: boolean) => {
+      // A new attraction could be one of ours, so it is not offered without the borders.
+      if (bordersFailed || guesses.has(letters(found.name))) return;
+      const { wikidata } = found;
+      if (wikidata && [...guesses.values()].some((guess) => guess.found?.wikidata === wikidata)) {
+        return;
+      }
+      const km = distanceKm(lat, lng, found.lat, found.lng);
+      guesses.set(letters(found.name), { found, source: 'location', km, inside: isInside });
+    };
+
+    // A photo nearby is the surest, because it shows how the photos are filed: at an old town as
+    // a whole, for example, and not at each sight in it.
+    const [sameSpot, nearby] = [
+      filed.filter(({ photo_km }) => photo_km <= SAME_SPOT_KM),
+      filed.filter(({ photo_km }) => photo_km > SAME_SPOT_KM),
+    ];
+    sameSpot.forEach((row) => add('photos', row));
+    // City parks are small, so a photo nearby can be of a park that this one is not in.
+    const other = await Promise.all(
+      nearby.map(async (row) => {
+        if (parks.some((park) => isPark(row, park))) return false;
+        const its = await this.usParksAround(row.photo_lat, row.photo_lng).catch(() => []);
+        return its.some((park) => park.kind === 'City park' && isPark(row, park));
+      })
+    );
+    const fitting = nearby.filter((_, i) => !other[i]);
+    const inCityPark = parks.some(({ kind }) => kind === 'City park');
+    if (!inCityPark) fitting.forEach((row) => add('photos', row));
+
+    const newParks: UsPark[] = [];
+    for (const park of parks) {
+      const listed = nearest.find(({ row }) => isPark(row, park));
+      if (listed) add('location', listed.row);
+      else newParks.push(park);
     }
-    if (nearest[0]?.km <= AT_ATTRACTION_KM) return toAttractionGuess(nearest[0].row, 'location');
-
-    // A new attraction could be within one of ours, so it is not offered without the borders.
-    if (failure) throw failure;
-
-    const place = await this.famousPlaceAt(lat, lng);
-    if (place) {
+    inside.forEach((row) => add('location', row));
+    nearest
+      .filter(({ km }) => km <= RIGHT_AT_ATTRACTION_KM)
+      .forEach(({ row }) => add('location', row));
+    const addStadium = (stadium: UsStadium) => {
+      const listed = nearest.find(
+        ({ row }) =>
+          distanceKm(stadium.lat, stadium.lng, row.lat, row.lng) <= SAME_STADIUM_KM &&
+          [row.name, ...row.aliases].some((name) => letters(name) === letters(stadium.name))
+      );
+      if (listed) add('location', listed.row);
+      else addNew(fromUsStadium(stadium), false);
+    };
+    // Many stadiums are in a city park.
+    const isIn = (stadium: UsStadium) =>
+      distanceKm(lat, lng, stadium.lat, stadium.lng) <= IN_STADIUM_KM;
+    stadiums.filter(isIn).forEach(addStadium);
+    newParks.forEach((park) => addNew(fromUsPark(park), true));
+    fitting.forEach((row) => add('photos', row));
+    stadiums.forEach(addStadium);
+    if (guesses.size === 0 && nearest[0]?.km <= AT_ATTRACTION_KM) add('location', nearest[0].row);
+    for (const place of famous) {
       const listed = nearest.find(({ row }) =>
         [row.name, ...row.aliases].some((name) => letters(name) === letters(place.name))
       );
-      return listed
-        ? toAttractionGuess(listed.row, 'location')
-        : { found: toAttraction(place), source: 'location' };
+      if (listed) add('location', listed.row);
+      else addNew(toAttraction(place), false);
     }
-    return undefined;
+
+    if (guesses.size === 0 && failures.length > 0) throw failures[0];
+    return [...guesses.values()].slice(0, MAX_GUESSES);
+  }
+
+  /** The attractions of other photos taken nearby, each with its closest photo */
+  private filedNear(
+    lat: number,
+    lng: number,
+    photoId?: number
+  ): Promise<(AttractionRow & { photo_lat: number; photo_lng: number; photo_km: number })[]> {
+    return db.all(
+      `SELECT * FROM (
+         SELECT DISTINCT ON (a.id) ${ATTRACTION_COLUMNS},
+           p.latitude AS photo_lat, p.longitude AS photo_lng, km AS photo_km
+         FROM photos p
+         JOIN attractions a ON a.id = p.attraction_id AND a.disabled_date IS NULL
+         JOIN countries co ON co.id = a.country_id
+         ${PHOTO_DISTANCE}
+         WHERE p.disabled_date IS NULL AND p.id IS DISTINCT FROM $3::int AND km <= $4
+         ORDER BY a.id, km
+       ) filed
+       ORDER BY photo_km, id`,
+      [lat, lng, photoId ?? null, NEAR_ATTRACTION_PHOTO_KM]
+    );
+  }
+
+  /** The stadiums near the point, the closest first */
+  private async usStadiumsNear(lat: number, lng: number): Promise<UsStadium[]> {
+    if (!isAroundUsa(lat, lng)) return [];
+    const stadiums = await this.findUsStadiums(`SERVICE wikibase:around {
+      ?venue wdt:P625 ?at.
+      bd:serviceParam wikibase:center "Point(${lng} ${lat})"^^geo:wktLiteral;
+        wikibase:radius "${AT_STADIUM_KM}".
+    }`);
+    const km = (stadium: UsStadium) => distanceKm(lat, lng, stadium.lat, stadium.lng);
+    return stadiums.sort((a, b) => km(a) - km(b));
+  }
+
+  /** The first part of the query gives the location. Asked for twice, nothing is found. */
+  private async findUsStadiums(where: string): Promise<UsStadium[]> {
+    const { data } = await axios.get<{
+      results: { bindings: Record<'venue' | 'name' | 'at', { value: string }>[] };
+    }>(this.wikidataUrl, {
+      params: {
+        query: `SELECT DISTINCT ?venue ?name ?at WHERE { ${where} ${US_STADIUMS} }`,
+        format: 'json',
+      },
+      headers: { 'User-Agent': this.userAgent },
+      timeout: 6000,
+    });
+    // A stadium with more than one location is listed more than once.
+    const stadiums = new Map<string, UsStadium>();
+    for (const { venue, name, at } of data.results.bindings) {
+      const id = venue.value.slice(venue.value.lastIndexOf('/') + 1);
+      const point = /^Point\(([-\d.]+) ([-\d.]+)\)$/i.exec(at.value);
+      if (!point || stadiums.has(id)) continue;
+      stadiums.set(id, {
+        id,
+        name: name.value,
+        lat: Number(Number(point[2]).toFixed(6)),
+        lng: Number(Number(point[1]).toFixed(6)),
+      });
+    }
+    return [...stadiums.values()];
+  }
+
+  /** The state and city parks around the point, the smallest first */
+  private async usParksAround(lat: number, lng: number): Promise<UsPark[]> {
+    if (!isAroundUsa(lat, lng)) return [];
+    return this.findUsParks({
+      geometry: `${lng},${lat}`,
+      geometryType: 'esriGeometryPoint',
+      inSR: 4326,
+      spatialRel: 'esriSpatialRelIntersects',
+      orderByFields: 'GIS_Acres',
+    });
+  }
+
+  private async findUsParks(where: Record<string, string | number>): Promise<UsPark[]> {
+    const { data } = await axios.get<{
+      features?: {
+        attributes: { OBJECTID: number; Unit_Nm: string | null; Des_Tp: string };
+        centroid?: { x: number; y: number };
+      }[];
+    }>(this.usParksUrl, {
+      params: {
+        ...where,
+        where: US_PARKS,
+        outFields: 'OBJECTID,Unit_Nm,Des_Tp',
+        returnGeometry: false,
+        returnCentroid: true,
+        outSR: 4326,
+        f: 'json',
+      },
+      headers: { 'User-Agent': this.userAgent },
+      timeout: 6000,
+    });
+    // Errors come with status 200.
+    if (!data.features) throw new Error('The US parks lookup gave no answer');
+    return data.features.flatMap(({ attributes, centroid }) => {
+      const name = attributes.Unit_Nm?.trim();
+      if (!name || !centroid || /\b(unknown|unnamed|other)\b/i.test(name)) return [];
+      return {
+        id: attributes.OBJECTID,
+        name,
+        kind: attributes.Des_Tp.startsWith('S') ? 'State park' : 'City park',
+        lat: Number(centroid.y.toFixed(6)),
+        lng: Number(centroid.x.toFixed(6)),
+      };
+    });
   }
 
   /** The borders of one of our attractions. It has no polygons if they are not known. */
@@ -809,8 +1084,8 @@ class GeocodeService {
     });
   }
 
-  /** The most popular well-known attraction right at the point */
-  private async famousPlaceAt(lat: number, lng: number): Promise<OpenTripMapPlace | undefined> {
+  /** The most popular well-known attractions right at the point */
+  private async famousPlacesAt(lat: number, lng: number): Promise<OpenTripMapPlace[]> {
     const { data } = await axios.get<(OpenTripMapPlace & { dist?: number })[]>(
       this.attractionsNearUrl,
       {
@@ -830,7 +1105,8 @@ class GeocodeService {
     );
     return data
       .filter(({ name }) => name)
-      .sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0) || (a.dist ?? 0) - (b.dist ?? 0))[0];
+      .sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0) || (a.dist ?? 0) - (b.dist ?? 0))
+      .slice(0, MAX_FAMOUS);
   }
 
   private async searchCities(

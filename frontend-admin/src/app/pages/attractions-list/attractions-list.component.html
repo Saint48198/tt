@@ -34,15 +34,13 @@
         }
       </mat-form-field>
 
-      <mat-form-field appearance="outline" class="country-filter" subscriptSizing="dynamic">
-        <mat-label>Country</mat-label>
-        <mat-select [value]="selectedCountryId()" (selectionChange)="onCountryChange($event.value)">
-          <mat-option [value]="null">All Countries</mat-option>
-          @for (country of countries(); track country.id) {
-            <mat-option [value]="country.id">{{ country.name }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
+      <app-filter-combo-box
+        class="country-filter"
+        label="Country"
+        [options]="countries()"
+        [value]="selectedCountryId()"
+        (valueChange)="onCountryChange($event)"
+      />
     </div>
 
     <div class="filters-row-secondary">

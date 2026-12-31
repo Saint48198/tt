@@ -5,15 +5,18 @@ import { EMPTY, Observable, Subject, catchError, switchMap, timer } from 'rxjs';
 
 const NOTE_MS = 3000;
 
+export const guessedFrom = (source: 'photos' | 'location'): string =>
+  source === 'photos' ? 'Guessed from photos nearby.' : 'Guessed from the location.';
+
 /** Guesses a place for the photo, one at a time. Create it in an injection context. */
-export class PlaceGuess<T extends { source: 'photos' | 'location' }> {
+export class PlaceGuess<T> {
   /** The outcome, shown for a few seconds */
   readonly note = signal('');
   readonly busy = signal(false);
   /** Null drops a guess that is still on its way. */
   private readonly lookups = new Subject<Observable<T> | null>();
 
-  /** Uses the guess. Returns why it cannot be used, or an empty text. */
+  /** Uses the guess, and returns the note about it. */
   constructor(what: 'city' | 'attraction', use: (guess: T) => string) {
     this.lookups
       .pipe(
@@ -37,9 +40,7 @@ export class PlaceGuess<T extends { source: 'photos' | 'location' }> {
       )
       .subscribe((guess) => {
         this.busy.set(false);
-        const outcome =
-          guess.source === 'photos' ? 'Guessed from photos nearby.' : 'Guessed from the location.';
-        this.note.set(use(guess) || outcome);
+        this.note.set(use(guess));
       });
 
     toObservable(this.note)

@@ -122,7 +122,7 @@ router.get('/api/attractions', async (req: Request, res: Response) => {
  */
 async function addSuggestedAttraction(req: Request, res: Response) {
   const { place_id, last_visited } = req.body;
-  if (typeof place_id !== 'string' || !/^[A-Z]\d{1,15}$/.test(place_id)) {
+  if (typeof place_id !== 'string' || !/^([A-Z]|PAD-|WD-Q)\d{1,15}$/.test(place_id)) {
     return res
       .status(403)
       .json({ error: 'Only admins can enter attraction details. Pick an attraction.' });
