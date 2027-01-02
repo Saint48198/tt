@@ -248,6 +248,24 @@ describe('Photos list sorting and editing', () => {
     expect(fixture.componentInstance.listPageIndex()).toBe(1);
   });
 
+  it('scrolls to the top of the page when a page button is clicked in list view', () => {
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
+    getAllPhotos.mockReturnValue(of(response([photo(1)])));
+    const fixture = TestBed.createComponent(PhotosListComponent);
+    fixture.componentInstance.viewMode.set('list');
+    fixture.detectChanges();
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    const nextButton = fixture.nativeElement.querySelector(
+      '.mat-mdc-paginator-navigation-next'
+    ) as HTMLButtonElement;
+    nextButton.click();
+
+    expect(getAllPhotos).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0 });
+  });
+
   it('puts page=1 in the URL when it is missing', () => {
     getAllPhotos.mockReturnValue(of(response([photo(1)])));
     TestBed.createComponent(PhotosListComponent).detectChanges();

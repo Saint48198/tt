@@ -1,12 +1,17 @@
 import { computed, Injectable, signal } from '@angular/core';
 import { FormControl } from '@angular/forms';
-import { AdminPhoto } from '../../interfaces';
+import { AdminPhoto, CreateAttractionRequest, CreateCityRequest } from '../../interfaces';
 
-/** A picked place that is not in our list yet. It is added when the photo is saved. */
-export interface NewPlace<Id> {
-  place_id: Id;
-  name: string;
-}
+/**
+ * A place that is not in our list yet, picked from the lookup or with details that were entered.
+ * It is added when the photo is saved.
+ */
+export type NewPlace<Id, Details> = { name: string } & (
+  | { place_id: Id; details?: undefined }
+  | { details: Details; place_id?: undefined }
+);
+export type NewCity = NewPlace<number, CreateCityRequest>;
+export type NewAttraction = NewPlace<string, CreateAttractionRequest>;
 
 const PICK_CITY = 'Pick the city from the list, or clear the City field.';
 const PICK_ATTRACTION = 'Pick the attraction from the list, or clear the Attraction field.';
@@ -39,8 +44,8 @@ export class PhotoEditStateService {
   // ── Entity type-aheads ──
   readonly cityName = new FormControl<string | null>('');
   readonly attractionName = new FormControl<string | null>('');
-  readonly newCity = signal<NewPlace<number> | null>(null);
-  readonly newAttraction = signal<NewPlace<string> | null>(null);
+  readonly newCity = signal<NewCity | null>(null);
+  readonly newAttraction = signal<NewAttraction | null>(null);
   /** Why the text in a field is not linked to the photo. The photo cannot be saved like that. */
   readonly cityProblem = signal('');
   readonly attractionProblem = signal('');
@@ -81,7 +86,7 @@ export class PhotoEditStateService {
     this.cityName.setValue(name);
   }
 
-  linkNewCity(city: NewPlace<number>): void {
+  linkNewCity(city: NewCity): void {
     this.unlinkCity();
     this.newCity.set(city);
     this.cityName.setValue(city.name);
@@ -107,7 +112,7 @@ export class PhotoEditStateService {
     this.attractionName.setValue(name);
   }
 
-  linkNewAttraction(attraction: NewPlace<string>): void {
+  linkNewAttraction(attraction: NewAttraction): void {
     this.unlinkAttraction();
     this.newAttraction.set(attraction);
     this.attractionName.setValue(attraction.name);

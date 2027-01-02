@@ -127,7 +127,7 @@ router.post('/api/cities', requireUser, async (req: Request, res: Response) => {
     });
   } catch (error) {
     if (error instanceof DuplicateCityError) {
-      return res.status(409).json({ error: error.message, code: error.code });
+      return res.status(409).json({ error: error.message, code: error.code, id: error.id });
     }
     console.error('Failed to add city:', error);
     return res.status(500).json({ error: 'Failed to add city' });

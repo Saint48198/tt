@@ -174,9 +174,10 @@ export class LocationFieldsComponent implements OnInit {
     const name = this.name().trim();
     if (!name) return;
 
-    const { country_id, state_id } = this.form().value;
+    const { country_id, state_id, state_ids } = this.form().value;
     const country = this.countries().find((c) => c.id === country_id);
-    const state = this.states().find((s) => s.id === state_id);
+    const wanted = state_ids?.length === 1 ? state_ids[0] : state_id;
+    const state = this.states().find((s) => s.id === wanted);
 
     this.geocoding.set(true);
 

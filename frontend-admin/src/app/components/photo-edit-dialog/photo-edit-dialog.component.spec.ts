@@ -6,12 +6,17 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatAutocompleteHarness } from '@angular/material/autocomplete/testing';
 import { MatButtonHarness } from '@angular/material/button/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
+import { MatInputHarness } from '@angular/material/input/testing';
+import { MatSelectHarness } from '@angular/material/select/testing';
 import { MatTabGroupHarness } from '@angular/material/tabs/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { AuthService } from '@shared/services';
 import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { AttractionsService } from '../../services/attractions.service';
 import { CitiesService } from '../../services/cities.service';
+import { CountriesService } from '../../services/countries.service';
 import { GeocodeService } from '../../services/geocode.service';
 import { PhotosService } from '../../services/photos.service';
 import { StatesService } from '../../services/states.service';
@@ -73,6 +78,9 @@ describe('Entity tab of the photo editor', () => {
   let page: HarnessLoader;
   const updatePhoto = vi.fn();
   const addSuggestedCity = vi.fn();
+  const createCity = vi.fn();
+  const createAttraction = vi.fn();
+  const hasRole = vi.fn();
   const addSuggestedAttraction = vi.fn();
   const findPlace = vi.fn();
   const guessCity = vi.fn();
@@ -92,6 +100,9 @@ describe('Entity tab of the photo editor', () => {
     for (const mock of [updatePhoto, addSuggestedCity, addSuggestedAttraction, findPlace, close]) {
       mock.mockReset();
     }
+    createCity.mockReset().mockReturnValue(of({ id: 92 }));
+    createAttraction.mockReset().mockReturnValue(of({ id: 93 }));
+    hasRole.mockReset().mockReturnValue(true);
     suggestCities.mockReset().mockReturnValue(of([maine]));
     suggestAttractions.mockReset().mockReturnValue(of([tower]));
     guessCity.mockReset();
@@ -114,11 +125,32 @@ describe('Entity tab of the photo editor', () => {
         { provide: PhotosService, useValue: { updatePhoto } },
         {
           provide: CitiesService,
-          useValue: { getAllCities: () => of({ cities }), addSuggestedCity },
+          useValue: { getAllCities: () => of({ cities }), addSuggestedCity, createCity },
         },
         {
           provide: AttractionsService,
-          useValue: { getAllAttractions: () => of({ attractions }), addSuggestedAttraction },
+          useValue: {
+            getAllAttractions: () => of({ attractions }),
+            getAttractionTypes: () => of({ types: [{ id: 3, name: 'Park' }] }),
+            addSuggestedAttraction,
+            createAttraction,
+          },
+        },
+        {
+          provide: CountriesService,
+          useValue: {
+            getAllCountries: () =>
+              of({
+                countries: [
+                  { id: 1, name: 'United States' },
+                  { id: 2, name: 'Portugal' },
+                ],
+              }),
+          },
+        },
+        {
+          provide: AuthService,
+          useValue: { currentUser$: of(null), hasRole },
         },
         { provide: StatesService, useValue: { getAllStates: () => of({ states }) } },
         {
@@ -135,10 +167,14 @@ describe('Entity tab of the photo editor', () => {
       ],
     });
     TestBed.overrideComponent(LocationTabComponent, { set: { template: '', imports: [] } });
+    await open();
+  });
+
+  async function open() {
     fixture = TestBed.createComponent(PhotoEditDialogComponent);
     page = TestbedHarnessEnvironment.loader(fixture);
     await (await page.getHarness(MatTabGroupHarness)).selectTab({ label: /Entity/ });
-  });
+  }
 
   afterEach(() => {
     TestBed.inject(HttpTestingController).verify();
@@ -172,7 +208,7 @@ describe('Entity tab of the photo editor', () => {
   it('suggests only places in the country and state, and all of the country without a state', async () => {
     const names = async (input: MatAutocompleteHarness, count: number) => {
       const options = await vi.waitFor(async () => {
-        const found = await input.getOptions();
+        const found = await input.getOptions({ text: /^(?!.*manually)/ });
         expect(found).toHaveLength(count);
         return found;
       });
@@ -264,11 +300,11 @@ describe('Entity tab of the photo editor', () => {
     expect(saved()).toMatchObject({ city_id: null });
   });
 
-  describe('Guess city', () => {
+  describe('Lookup city', () => {
     const porto = { city_id: 41, name: 'Porto', country: 'Portugal', country_id: 2 };
     const button = () =>
       [...fixture.nativeElement.querySelectorAll('button')].find((b: HTMLButtonElement) =>
-        /Guess(ing…| city)/.test(b.textContent ?? '')
+        /Look(ing up…|up city)/.test(b.textContent ?? '')
       ) as HTMLButtonElement;
     async function guess(answer: Observable<unknown>) {
       guessCity.mockReturnValue(answer);
@@ -280,7 +316,7 @@ describe('Entity tab of the photo editor', () => {
       await guess(of({ ...porto, source: 'photos' }));
       expect(guessCity).toHaveBeenCalledWith(41.15, -8.61, 9);
       expect(await (await field('city')).getValue()).toBe('Porto');
-      expect(text()).toContain('Guessed from photos nearby.');
+      expect(text()).toContain('Found from photos nearby.');
       expect(updatePhoto).not.toHaveBeenCalled();
       await save();
       expect(saved()).toMatchObject({ city_id: 41, country_id: 2, state_id: null });
@@ -322,7 +358,7 @@ describe('Entity tab of the photo editor', () => {
     });
 
     it.each<[string, () => Observable<unknown>]>([
-      ['Guessed from photos nearby.', () => of({ ...porto, source: 'photos' })],
+      ['Found from photos nearby.', () => of({ ...porto, source: 'photos' })],
       ['No city found near this photo.', () => throwError(() => ({ status: 404 }))],
     ])('shows "%s" for three seconds', (message, answer) => {
       vi.useFakeTimers();
@@ -348,7 +384,7 @@ describe('Entity tab of the photo editor', () => {
     });
   });
 
-  describe('Guess attraction', () => {
+  describe('Lookup attraction', () => {
     const listed = {
       id: 60,
       name: 'Yellowstone National Park',
@@ -370,7 +406,7 @@ describe('Entity tab of the photo editor', () => {
       await guess(of([{ listed, source: 'photos', km: 5, inside: true }]));
       expect(guessAttractions).toHaveBeenCalledWith(41.15, -8.61, 9);
       expect(await (await link()).getValue()).toBe('Yellowstone National Park');
-      expect(text()).toContain('Guessed from photos nearby.');
+      expect(text()).toContain('Found from photos nearby.');
       await save();
       expect(saved()).toMatchObject({ attraction_id: 60, city_id: 40, country_id: 1 });
     });
@@ -423,6 +459,95 @@ describe('Entity tab of the photo editor', () => {
       await pick('attraction', 'belem', /Belem Tower/);
       answer.next([{ listed, source: 'photos', km: 5, inside: true }]);
       expect(await (await link()).getValue()).toBe('Belem Tower');
+    });
+  });
+
+  describe('Add manually', () => {
+    const overlay = () => TestbedHarnessEnvironment.documentRootLoader(fixture);
+    const dialog = () =>
+      overlay().getHarness(MatDialogHarness.with({ selector: '#' + openDialog()?.id }));
+    const openDialog = () =>
+      document.querySelector('app-add-place-dialog')?.closest('mat-dialog-container');
+    const click = async (button: string) =>
+      (await (await dialog()).getHarness(MatButtonHarness.with({ text: button }))).click();
+    const fieldOf = async (name: string) =>
+      (await dialog()).getHarness(
+        MatInputHarness.with({ selector: `[formControlName="${name}"]` })
+      );
+
+    it('adds an attraction that the lookup does not know when the photo is saved', async () => {
+      suggestAttractions.mockReturnValue(of([]));
+      await pick('attraction', 'Gallup Park', /Add “Gallup Park” manually/);
+      expect(await (await fieldOf('name')).getValue()).toBe('Gallup Park');
+      expect(await (await fieldOf('lat')).getValue()).toBe('41.15');
+      const types = await (
+        await dialog()
+      ).getHarness(MatSelectHarness.with({ selector: '[formControlName="type_ids"]' }));
+      await types.clickOptions({ text: 'Park' });
+      await click('Add');
+      expect(openDialog()).toBeFalsy();
+      expect(await (await field('attraction')).getValue()).toBe('Gallup Park');
+      expect(text()).toContain('Gallup Park will be added to Attractions when you save.');
+      expect(text()).not.toContain('No matching attractions');
+      expect(createAttraction).not.toHaveBeenCalled();
+      await save();
+      expect(createAttraction).toHaveBeenCalledWith({
+        name: 'Gallup Park',
+        country_id: 1,
+        state_ids: [7],
+        type_ids: [3],
+        lat: 41.15,
+        lng: -8.61,
+      });
+      expect(saved()).toMatchObject({ attraction_id: 93, city_id: 40, state_id: 7 });
+    });
+
+    it('adds a city, also if the lookup found others, or uses the one that exists', async () => {
+      createCity.mockReturnValue(throwError(() => ({ status: 409, error: { id: 12 } })));
+      await pick('city', 'portlan', /Add “portlan” manually/);
+      await (await fieldOf('name')).setValue(' Portland Heights ');
+      await (await fieldOf('lat')).setValue('45.5');
+      await click('Add');
+      await save();
+      expect(createCity).toHaveBeenCalledWith({
+        name: 'Portland Heights',
+        country_id: 1,
+        state_id: 7,
+        lat: 45.5,
+        lng: -8.61,
+      });
+      expect(saved()).toMatchObject({ city_id: 12 });
+    });
+
+    it('needs a name and a location on the map, and links nothing on cancel', async () => {
+      await pick('city', 'Nowhere', /Add “Nowhere” manually/);
+      const add = await (await dialog()).getHarness(MatButtonHarness.with({ text: 'Add' }));
+      for (const [name, bad, good] of [
+        ['name', ' ', 'Nowhere'],
+        ['lat', '91', '9'],
+        ['lng', '', '8'],
+      ]) {
+        await (await fieldOf(name)).setValue(bad);
+        expect(await add.isDisabled()).toBe(true);
+        await (await fieldOf(name)).setValue(good);
+        expect(await add.isDisabled()).toBe(false);
+      }
+      await click('Cancel');
+      expect(fixture.componentInstance.state.newCity()).toBeNull();
+      expect(await (await field('city')).getValue()).toBe('Nowhere');
+      await save();
+      expect(updatePhoto).not.toHaveBeenCalled();
+    });
+
+    it('is not offered to others than admins', async () => {
+      fixture.destroy();
+      hasRole.mockReturnValue(false);
+      await open();
+      const input = await type('city', 'portland');
+      await vi.waitFor(async () =>
+        expect(await input.getOptions({ text: /Maine/ })).toHaveLength(1)
+      );
+      expect(await input.getOptions({ text: /manually/ })).toHaveLength(0);
     });
   });
 

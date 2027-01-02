@@ -33,7 +33,7 @@ import { PhotosService } from '../../services/photos.service';
 import { StatesService } from '../../services/states.service';
 import { CitiesService } from '../../services/cities.service';
 import { AttractionsService } from '../../services/attractions.service';
-import { lastPage, pageFromUrl } from '@shared/services';
+import { AuthService, HasUnsavedChanges, lastPage, pageFromUrl } from '@shared/services';
 import { pageChangedInUrl } from '../../utils/list-page';
 import { AdminPhoto } from '@shared/types';
 import {
@@ -75,13 +75,14 @@ import { PhotoMasonryDirective } from './photo-masonry.directive';
   templateUrl: './photos-list.component.html',
   styleUrl: './photos-list.component.scss',
 })
-export class PhotosListComponent implements OnInit, AfterViewInit {
+export class PhotosListComponent implements OnInit, AfterViewInit, HasUnsavedChanges {
   private readonly photosService = inject(PhotosService);
   private readonly statesService = inject(StatesService);
   private readonly citiesService = inject(CitiesService);
   private readonly attractionsService = inject(AttractionsService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
+  private readonly authService = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -559,6 +560,7 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
   onPageChange(event: PageEvent): void {
     this.listPageSize.set(event.pageSize);
     this.loadPhotos(event.pageIndex + 1, event.pageSize);
+    window.scrollTo({ top: 0 });
   }
 
   deletePhoto(photo: AdminPhoto): void {
@@ -618,6 +620,16 @@ export class PhotosListComponent implements OnInit, AfterViewInit {
           });
         },
       });
+  }
+
+  /** Work in an open dialog counts only when the session ended. The dialogs handle other exits. */
+  hasUnsavedChanges(): boolean {
+    if (this.authService.currentUser) return false;
+    return this.dialog.openDialogs.some(({ componentInstance: open }) =>
+      open instanceof PhotoEditDialogComponent
+        ? open.state.hasChanges()
+        : open instanceof BulkUploadDialogComponent && open.files().length > 0
+    );
   }
 
   openEditDialog(photo: AdminPhoto): void {

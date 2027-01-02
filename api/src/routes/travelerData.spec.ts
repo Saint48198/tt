@@ -156,6 +156,17 @@ describe('dashboard stats', () => {
   });
 });
 
+describe('metrics page', () => {
+  it('counts only the countries the signed-in admin visited in each region', async () => {
+    const response = await request('GET', 'stats/analytics', adminToken);
+    expect(response.status).toBe(200);
+    const [[sql, params]] = calls(db.all, 'world_regions');
+    expect(sql).toContain('user_visits');
+    expect(sql).toContain('v.last_visited IS NOT NULL');
+    expect(params).toEqual([admin.id]);
+  });
+});
+
 describe('trips', () => {
   it('need a signed-in user to change', async () => {
     for (const [method, path] of [

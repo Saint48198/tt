@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject, isDevMode } from '@angular/core';
-import { RouterModule, Router } from '@angular/router';
+import { NavigationEnd, RouterModule, Router } from '@angular/router';
 import { AsyncPipe } from '@angular/common';
-import { map } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { MatDialog } from '@angular/material/dialog';
+import { filter, map } from 'rxjs';
 import { HeaderComponent, FooterComponent } from '@shared/components';
 import { AuthService } from '@shared/services';
 
@@ -18,6 +20,18 @@ export class App {
   protected mainAppUrl = isDevMode() ? 'http://localhost:4200' : '/';
   private authService = inject(AuthService);
   private router = inject(Router);
+  private dialog = inject(MatDialog);
+
+  constructor() {
+    // Dialogs outlive the page that opened them, so close them when a session ends.
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        filter((event) => event.urlAfterRedirects.split('?')[0] === '/login'),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => this.dialog.closeAll());
+  }
 
   currentUser$ = this.authService.currentUser$;
 

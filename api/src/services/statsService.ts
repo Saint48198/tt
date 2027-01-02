@@ -124,7 +124,8 @@ class StatsService {
     };
   }
 
-  public async getAnalytics(): Promise<AnalyticsData> {
+  /** Chart data for the metrics page. The visited countries are those of the given user. */
+  public async getAnalytics(userId: number): Promise<AnalyticsData> {
     const [
       entityBreakdown,
       photosByMonth,
@@ -137,7 +138,7 @@ class StatsService {
       this.getEntityBreakdown(),
       this.getPhotosByMonth(),
       this.getPhotosByEntity(),
-      this.getCountriesPerRegion(),
+      this.getCountriesPerRegion(userId),
       this.getPhotosPerYear(),
       this.getPhotosByCountry(),
       this.getEntityGrowth(),
@@ -244,16 +245,18 @@ class StatsService {
     }
   }
 
-  /** Bar chart: visited countries grouped by world region */
-  private async getCountriesPerRegion(): Promise<CountriesPerRegion[]> {
+  /** Bar chart: countries the user has visited, grouped by world region */
+  private async getCountriesPerRegion(userId: number): Promise<CountriesPerRegion[]> {
     try {
       const rows = await db.all<{ region: string; count: string }>(
         `SELECT wr.name AS region, COUNT(c.id) AS count
          FROM countries c
          JOIN world_regions wr ON c.world_region_id = wr.id
-         WHERE c.disabled_date IS NULL
+         ${joinVisits('country', 'c.id', 1)}
+         WHERE c.disabled_date IS NULL AND v.last_visited IS NOT NULL
          GROUP BY wr.name
-         ORDER BY count DESC`
+         ORDER BY count DESC`,
+        [userId]
       );
       return rows.map((r) => ({ region: r.region, count: Number(r.count) }));
     } catch (err) {

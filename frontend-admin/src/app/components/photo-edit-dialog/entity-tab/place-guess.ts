@@ -6,7 +6,7 @@ import { EMPTY, Observable, Subject, catchError, switchMap, timer } from 'rxjs';
 const NOTE_MS = 3000;
 
 export const guessedFrom = (source: 'photos' | 'location'): string =>
-  source === 'photos' ? 'Guessed from photos nearby.' : 'Guessed from the location.';
+  source === 'photos' ? 'Found from photos nearby.' : 'Found from the location.';
 
 /** Guesses a place for the photo, one at a time. Create it in an injection context. */
 export class PlaceGuess<T> {

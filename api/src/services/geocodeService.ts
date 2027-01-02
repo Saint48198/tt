@@ -63,7 +63,9 @@ const ATTRACTION_KINDS = 'interesting_places,amusements,stadiums';
 // Half the Earth's circumference, so that the search covers the whole world
 const WORLD_RADIUS_M = 20_040_000;
 const METERS_PER_DEGREE = WORLD_RADIUS_M / 180;
-const WORLD: Circle = { lat: 0, lng: 0, radius: 180 };
+/** Reaches from the middle of OpenTripMap's square map of the world to its corners */
+const MAX_RADIUS = 255;
+const WORLD: Circle = { lat: 0, lng: 0, radius: MAX_RADIUS };
 
 function openTripMapKey(): string {
   const key = process.env.OPEN_TRIP_MAP_KEY?.trim();
@@ -165,7 +167,7 @@ type Polygon = Ring[];
 interface Circle {
   lat: number;
   lng: number;
-  /** In degrees. OpenTripMap counts a degree of longitude as 111 km everywhere. */
+  /** In degrees of longitude. OpenTripMap measures on a map, and not over the ground. */
   radius: number;
 }
 
@@ -192,9 +194,18 @@ const isWithin = ({ polygons }: Border, lat: number, lng: number) =>
       isInRing(outline, lat, lng) && !holes.some((hole) => isInRing(hole, lat, lng))
   );
 
-/** Distance in degrees to the farthest point of the ring */
+/**
+ * How far north a latitude is on a web map, which stretches more toward the poles. At 45
+ * degrees, one degree of latitude is as long as 1.4 degrees of longitude.
+ */
+function mapY(lat: number): number {
+  const radians = (Math.max(-85, Math.min(85, lat)) * Math.PI) / 180;
+  return (Math.asinh(Math.tan(radians)) * 180) / Math.PI;
+}
+
+/** Distance on the map, in degrees of longitude, to the farthest point of the ring */
 const reach = ({ lat, lng }: Circle, ring: Ring) =>
-  ring.reduce((max, [x, y]) => Math.max(max, Math.hypot(x - lng, y - lat)), 0);
+  ring.reduce((max, [x, y]) => Math.max(max, Math.hypot(x - lng, mapY(y) - mapY(lat))), 0);
 
 const MAX_PARTS = 3;
 
@@ -225,7 +236,7 @@ function toBorder(polygons: Polygon[]): Border {
   if (others.length > 0) {
     const [{ center }] = parts;
     const radius = Math.max(...others.map((ring) => reach(center, ring)));
-    circles.push({ ...center, radius: Math.min(180, radius) });
+    circles.push({ ...center, radius: Math.min(MAX_RADIUS, radius) });
   }
   return { polygons, circles };
 }
@@ -327,6 +338,11 @@ const AT_STADIUM_KM = 0.5;
 const IN_STADIUM_KM = 0.15;
 /** Many stadiums have the same name, such as Memorial Stadium. */
 const SAME_STADIUM_KM = 1;
+/**
+ * The borders of a city park often leave out its paths, parking lots and water, so a photo taken
+ * in it can be this far outside them.
+ */
+const BESIDE_PARK_M = 50;
 const MAX_GUESSES = 10;
 
 /** A state or city park in the USA */
@@ -850,8 +866,14 @@ class GeocodeService {
       }
       return found;
     };
-    const [parks, inside, famous, stadiums] = await Promise.all([
-      orNothing(this.usParksAround(lat, lng)),
+    /** The parks around the photo, or else those right beside it */
+    const findParks = async () => {
+      const parks = await orNothing(this.usParksAround(lat, lng));
+      if (parks.length > 0) return { parks, beside: [] };
+      return { parks, beside: await orNothing(this.usParksAround(lat, lng, BESIDE_PARK_M)) };
+    };
+    const [{ parks, beside }, inside, famous, stadiums] = await Promise.all([
+      findParks(),
       around(),
       orNothing(this.famousPlacesAt(lat, lng)),
       orNothing(this.usStadiumsNear(lat, lng)),
@@ -890,7 +912,7 @@ class GeocodeService {
     // City parks are small, so a photo nearby can be of a park that this one is not in.
     const other = await Promise.all(
       nearby.map(async (row) => {
-        if (parks.some((park) => isPark(row, park))) return false;
+        if ([...parks, ...beside].some((park) => isPark(row, park))) return false;
         const its = await this.usParksAround(row.photo_lat, row.photo_lng).catch(() => []);
         return its.some((park) => park.kind === 'City park' && isPark(row, park));
       })
@@ -900,7 +922,7 @@ class GeocodeService {
     if (!inCityPark) fitting.forEach((row) => add('photos', row));
 
     const newParks: UsPark[] = [];
-    for (const park of parks) {
+    for (const park of [...parks, ...beside]) {
       const listed = nearest.find(({ row }) => isPark(row, park));
       if (listed) add('location', listed.row);
       else newParks.push(park);
@@ -922,7 +944,7 @@ class GeocodeService {
     const isIn = (stadium: UsStadium) =>
       distanceKm(lat, lng, stadium.lat, stadium.lng) <= IN_STADIUM_KM;
     stadiums.filter(isIn).forEach(addStadium);
-    newParks.forEach((park) => addNew(fromUsPark(park), true));
+    newParks.forEach((park) => addNew(fromUsPark(park), parks.includes(park)));
     fitting.forEach((row) => add('photos', row));
     stadiums.forEach(addStadium);
     if (guesses.size === 0 && nearest[0]?.km <= AT_ATTRACTION_KM) add('location', nearest[0].row);
@@ -1000,14 +1022,15 @@ class GeocodeService {
     return [...stadiums.values()];
   }
 
-  /** The state and city parks around the point, the smallest first */
-  private async usParksAround(lat: number, lng: number): Promise<UsPark[]> {
+  /** The state and city parks around the point, or within this many meters, the smallest first */
+  private async usParksAround(lat: number, lng: number, meters = 0): Promise<UsPark[]> {
     if (!isAroundUsa(lat, lng)) return [];
     return this.findUsParks({
       geometry: `${lng},${lat}`,
       geometryType: 'esriGeometryPoint',
       inSR: 4326,
       spatialRel: 'esriSpatialRelIntersects',
+      ...(meters > 0 && { distance: meters, units: 'esriSRUnit_Meter' }),
       orderByFields: 'GIS_Acres',
     });
   }

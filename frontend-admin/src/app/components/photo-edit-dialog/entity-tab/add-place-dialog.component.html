@@ -1,0 +1,40 @@
+<h2 mat-dialog-title>Add {{ data.type }}</h2>
+<mat-dialog-content>
+  @if (lists(); as lists) {
+    <div class="fields" [formGroup]="form">
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Name</mat-label>
+        <input matInput formControlName="name" autocomplete="off" />
+        @if (form.controls.name.invalid) {
+          <mat-error>Enter a name of up to 255 characters</mat-error>
+        }
+      </mat-form-field>
+      <app-location-fields
+        [form]="form"
+        [name]="name()"
+        [countries]="lists.countries"
+        [states]="lists.states"
+      />
+      @if (data.type === 'attraction') {
+        <mat-form-field appearance="outline" class="full-width types" subscriptSizing="dynamic">
+          <mat-label>Types</mat-label>
+          <mat-select formControlName="type_ids" multiple placeholder="Select types (optional)">
+            @for (type of lists.types; track type.id) {
+              <mat-option [value]="type.id">{{ type.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      }
+    </div>
+  } @else if (failed()) {
+    <p role="alert">The countries and states could not be loaded. Close this and try again.</p>
+  } @else {
+    <mat-spinner diameter="32" class="loading"></mat-spinner>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-stroked-button mat-dialog-close>Cancel</button>
+  <button mat-raised-button color="primary" (click)="add()" [disabled]="!lists() || invalid()">
+    Add
+  </button>
+</mat-dialog-actions>

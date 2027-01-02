@@ -192,13 +192,17 @@ export class PhotoEditDialogComponent implements OnInit {
     const attraction = this.state.newAttraction();
     return forkJoin([
       city
-        ? this.idOf(this.citiesService.addSuggestedCity({ place_id: city.place_id })).pipe(
-            tap((id) => this.state.linkCity(id, city.name))
-          )
+        ? this.idOf(
+            city.details
+              ? this.citiesService.createCity(city.details)
+              : this.citiesService.addSuggestedCity({ place_id: city.place_id })
+          ).pipe(tap((id) => this.state.linkCity(id, city.name)))
         : of(null),
       attraction
         ? this.idOf(
-            this.attractionsService.addSuggestedAttraction({ place_id: attraction.place_id })
+            attraction.details
+              ? this.attractionsService.createAttraction(attraction.details)
+              : this.attractionsService.addSuggestedAttraction({ place_id: attraction.place_id })
           ).pipe(tap((id) => this.state.linkAttraction(id, attraction.name)))
         : of(null),
     ]);

@@ -1,7 +1,18 @@
 // shared/services/auth.service.ts
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, BehaviorSubject, catchError, defer, finalize, map, of, tap } from 'rxjs';
+import {
+  BehaviorSubject,
+  NEVER,
+  Observable,
+  catchError,
+  defer,
+  finalize,
+  map,
+  of,
+  tap,
+  timer,
+} from 'rxjs';
 
 export interface LoginResponse {
   message: string;
@@ -105,6 +116,13 @@ export class AuthService {
     if (payload && !this.isExpired(payload)) return true;
     this.clearSession();
     return false;
+  }
+
+  /** Emits once when the current token runs out. Never emits for a token without an expiry. */
+  sessionExpiry(): Observable<unknown> {
+    const token = this.getToken();
+    const exp = token ? this.decodeToken(token)?.exp : undefined;
+    return exp === undefined ? NEVER : timer(Math.max(0, exp * 1000 - Date.now()));
   }
 
   hasRole(role: string): boolean {

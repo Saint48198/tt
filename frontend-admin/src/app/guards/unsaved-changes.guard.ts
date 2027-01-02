@@ -2,7 +2,7 @@ import { inject } from '@angular/core';
 import { CanDeactivateFn } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
 import { map } from 'rxjs';
-import { HasUnsavedChanges } from '@shared/services';
+import { AuthService, HasUnsavedChanges } from '@shared/services';
 import {
   ConfirmDialogComponent,
   ConfirmDialogData,
@@ -29,9 +29,13 @@ export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (componen
 
   const dialog = inject(MatDialog);
 
+  const sessionEnded = !inject(AuthService).currentUser;
+
   const data: ConfirmDialogData = {
-    title: 'Unsaved Changes',
-    message: 'You have unsaved changes. Are you sure you want to leave this page?',
+    title: sessionEnded ? 'Session Expired' : 'Unsaved Changes',
+    message: sessionEnded
+      ? 'You have unsaved changes. To keep them, choose Stay, sign in from another tab, then save here. Leaving discards them.'
+      : 'You have unsaved changes. Are you sure you want to leave this page?',
     confirmText: 'Leave',
     cancelText: 'Stay',
     icon: 'warning',

@@ -96,12 +96,19 @@ export class AttractionFieldComponent {
   /** What to say about the picked attraction */
   readonly note = input('');
 
+  /** Offer to enter a place that is not found */
+  readonly allowEntry = input(false);
+  /** The name is that of an entered place, so it does not matter that it was not found */
+  readonly entered = input(false);
+
   readonly picked = output<PickedAttraction>();
   /** The name was changed by typing */
   readonly typed = output<void>();
   readonly removed = output<void>();
+  /** The attraction with this name is to be entered by hand */
+  readonly entryWanted = output<string>();
 
-  private readonly text = signal('');
+  readonly text = signal('');
   private readonly textTyped = new Subject<string>();
   private readonly suggestions = signal<AttractionSuggestion[]>([]);
   readonly status = signal<LookupStatus>('idle');
@@ -143,6 +150,10 @@ export class AttractionFieldComponent {
     return [...listed, ...found];
   });
 
+  readonly canEnter = computed(
+    () => this.allowEntry() && this.status() !== 'loading' && this.text().trim().length > 1
+  );
+
   constructor() {
     // Text that is still in the field is looked up again when the area changes.
     const text$ = this.textTyped.pipe(map((text) => text.trim()));
@@ -176,7 +187,12 @@ export class AttractionFieldComponent {
   }
 
   onSelected(event: MatAutocompleteSelectedEvent): void {
-    const { name, picked } = event.option.value as AttractionOption;
+    const value = event.option.value as AttractionOption | string;
+    if (typeof value === 'string') {
+      this.entryWanted.emit(value.trim());
+      return;
+    }
+    const { name, picked } = value;
     this.control().setValue(name);
     this.search('');
     this.picked.emit(picked);

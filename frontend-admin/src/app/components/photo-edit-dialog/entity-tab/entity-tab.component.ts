@@ -11,9 +11,11 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
   EMPTY,
+  Observable,
   Subject,
   catchError,
   exhaustMap,
+  filter,
   forkJoin,
   map,
   switchMap,
@@ -31,6 +33,7 @@ import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { AuthService } from '@shared/services';
 import {
   Attraction,
   AttractionGuess,
@@ -49,6 +52,11 @@ import {
 import { CityFieldComponent, PickedCity } from '../../city-field/city-field.component';
 import { PhotoEditStateService } from '../photo-edit-state.service';
 import { PlaceGuess, guessedFrom } from './place-guess';
+import {
+  AddPlaceDialogComponent,
+  AddPlaceDialogData,
+  EnteredPlace,
+} from './add-place-dialog.component';
 import {
   ChangeCountryDialogComponent,
   ChangeCountryDialogResult,
@@ -92,6 +100,9 @@ export class EntityTabComponent implements OnInit {
   private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
   readonly state = inject(PhotoEditStateService);
+
+  /** Others can only pick a place. The API enforces this as well. */
+  readonly isAdmin = inject(AuthService).hasRole('admin');
 
   readonly areaName = computed(() => {
     const state = this.allStates().find(({ id }) => id === this.state.stateId());
@@ -373,6 +384,60 @@ export class EntityTabComponent implements OnInit {
   private showAttractionProblem(problem: string): void {
     this.attractionNote.set(problem);
     this.state.unlinkAttraction(problem);
+  }
+
+  // ── Places that the lookup does not know ──
+  enterCity(name: string): void {
+    this.cityGuess.drop();
+    this.askForPlace('city', name).subscribe((city) => {
+      const { country_id, country_name, lat, lng } = city;
+      const [state_id] = city.state_ids;
+      this.state.linkNewCity({
+        name: city.name,
+        details: { name: city.name, country_id, state_id, lat, lng },
+      });
+      this.followCountry(country_id, country_name, 'city');
+      if (state_id) this.state.stateId.set(state_id);
+    });
+  }
+
+  enterAttraction(name: string): void {
+    this.dropAttractionLookup();
+    this.askForPlace('attraction', name).subscribe((attraction) => {
+      const { country_id, country_name, state_ids, type_ids, lat, lng } = attraction;
+      this.state.linkNewAttraction({
+        name: attraction.name,
+        details: { name: attraction.name, country_id, state_ids, type_ids, lat, lng },
+      });
+      this.followCountry(country_id, country_name, 'attraction');
+      if (state_ids.length === 1) this.fillEmptyState(state_ids[0]);
+    });
+  }
+
+  /** Starts with the country, state and location of the photo. Gives nothing on cancel. */
+  private askForPlace(type: AddPlaceDialogData['type'], name: string): Observable<EnteredPlace> {
+    const { lat, lng } = this.photoPoint();
+    return this.dialog
+      .open<AddPlaceDialogComponent, AddPlaceDialogData, EnteredPlace>(AddPlaceDialogComponent, {
+        width: '640px',
+        maxWidth: 'calc(100vw - 32px)',
+        // Focusing a field could open a list over the others.
+        autoFocus: 'first-heading',
+        data: {
+          type,
+          name,
+          country_id: this.state.countryId(),
+          state_id: this.state.stateId(),
+          lat,
+          lng,
+        },
+      })
+      .afterClosed()
+      .pipe(
+        // Cancel gives an empty text.
+        filter((place): place is EnteredPlace => !!place),
+        takeUntilDestroyed(this.destroyRef)
+      );
   }
 
   // ── Change Country ──

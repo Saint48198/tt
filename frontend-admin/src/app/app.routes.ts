@@ -156,6 +156,7 @@ export const appRoutes: Route[] = [
     loadComponent: () =>
       import('./pages/photos-list/photos-list.component').then((m) => m.PhotosListComponent),
     canActivate: [authGuard],
+    canDeactivate: [unsavedChangesGuard],
   },
   {
     path: 'analytics',

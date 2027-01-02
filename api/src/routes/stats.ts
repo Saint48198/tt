@@ -18,7 +18,7 @@ router.get('/api/stats', requireAdmin, async (_req: Request, res: Response) => {
 // GET /api/stats/analytics
 router.get('/api/stats/analytics', requireAdmin, async (_req: Request, res: Response) => {
   try {
-    const analytics = await statsService.getAnalytics();
+    const analytics = await statsService.getAnalytics(res.locals.actor.id);
     return res.status(200).json(analytics);
   } catch (error) {
     console.error('Failed to fetch analytics:', error);

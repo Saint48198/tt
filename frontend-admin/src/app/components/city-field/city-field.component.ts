@@ -96,12 +96,19 @@ export class CityFieldComponent {
   /** Shown below the field */
   readonly hint = input('');
 
+  /** Offer to enter a place that is not found */
+  readonly allowEntry = input(false);
+  /** The name is that of an entered place, so it does not matter that it was not found */
+  readonly entered = input(false);
+
   readonly picked = output<PickedCity>();
   /** The name was changed by typing */
   readonly typed = output<void>();
   readonly removed = output<void>();
+  /** The city with this name is to be entered by hand */
+  readonly entryWanted = output<string>();
 
-  private readonly text = signal('');
+  readonly text = signal('');
   private readonly textTyped = new Subject<string>();
   private readonly suggestions = signal<CitySuggestion[]>([]);
   readonly status = signal<LookupStatus>('idle');
@@ -144,6 +151,10 @@ export class CityFieldComponent {
     return [...listed, ...found];
   });
 
+  readonly canEnter = computed(
+    () => this.allowEntry() && this.status() !== 'loading' && this.text().trim().length > 1
+  );
+
   constructor() {
     // Text that is still in the field is looked up again when the area changes.
     const text$ = this.textTyped.pipe(map((text) => text.trim()));
@@ -174,7 +185,12 @@ export class CityFieldComponent {
   }
 
   onSelected(event: MatAutocompleteSelectedEvent): void {
-    const city = event.option.value as PickedCity;
+    const value = event.option.value as PickedCity | string;
+    if (typeof value === 'string') {
+      this.entryWanted.emit(value.trim());
+      return;
+    }
+    const city = value;
     this.control().setValue(city.name);
     this.search('');
     this.note.set(

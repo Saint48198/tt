@@ -36,10 +36,18 @@
         <span class="city-place">{{ place(city) }}</span>
       </mat-option>
     }
+    @if (canEnter()) {
+      <mat-option [value]="text()" class="enter-option">
+        <mat-icon>add</mat-icon>
+        Add “{{ text().trim() }}” manually
+      </mat-option>
+    }
   </mat-autocomplete>
   <mat-hint aria-live="polite">
     @if (note() || hint()) {
       {{ note() || hint() }}
+    } @else if (entered()) {
+      <!-- Nothing to say about the lookup -->
     } @else if (status() === 'failed') {
       City lookup is unavailable. Only cities already in Cities are suggested.
     } @else if (status() === 'done' && options().length === 0) {

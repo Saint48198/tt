@@ -3,11 +3,25 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { adminGuard, AuthService, sessionExpiryInterceptor } from '@shared/services';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { MatDialog } from '@angular/material/dialog';
+import {
+  adminGuard,
+  AuthService,
+  provideSessionWatch,
+  sessionExpiryInterceptor,
+} from '@shared/services';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from './app';
+import { unsavedChangesGuard } from './guards/unsaved-changes.guard';
 
 @Component({ standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
 class PageComponent {}
+
+@Component({ standalone: true, changeDetection: ChangeDetectionStrategy.OnPush, template: '' })
+class EditedPageComponent {
+  hasUnsavedChanges = () => true;
+}
 
 const inOneHour = () => Math.floor(Date.now() / 1000) + 3600;
 function tokenFor(exp: number, username = 'admin'): string {
@@ -83,5 +97,98 @@ describe('Expired sessions', () => {
     await reject(url, error);
     expect(router.url).toBe('/photos');
     expect(TestBed.inject(AuthService).isAuthenticated()).toBe(true);
+  });
+});
+
+describe('A page left open when the session ends', () => {
+  let router: Router;
+
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    localStorage.removeItem('auth_token');
+  });
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+    localStorage.removeItem('auth_token');
+  });
+
+  async function open(url: string, token = tokenFor(inOneHour())) {
+    localStorage.setItem('auth_token', token);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: 'login', component: PageComponent },
+          { path: 'photos', component: PageComponent, canActivate: [adminGuard] },
+          {
+            path: 'edit',
+            component: EditedPageComponent,
+            canActivate: [adminGuard],
+            canDeactivate: [unsavedChangesGuard],
+          },
+        ]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideNoopAnimations(),
+        provideSessionWatch(),
+      ],
+    });
+    router = TestBed.inject(Router);
+    TestBed.createComponent(App).detectChanges();
+    void router.navigateByUrl(url);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(router.url).toBe(url);
+  }
+
+  const minutes = (count: number) => vi.advanceTimersByTimeAsync(count * 60_000);
+
+  it('opens login at the expiry time, closes dialogs and remembers the page', async () => {
+    await open('/photos?page=2');
+    TestBed.inject(MatDialog).open(PageComponent);
+    await minutes(59);
+    expect(router.url).toBe('/photos?page=2');
+    await minutes(2);
+    expect(router.url).toBe('/login?returnUrl=%2Fphotos%3Fpage%3D2');
+    expect(TestBed.inject(AuthService).currentUser).toBeNull();
+    expect(TestBed.inject(MatDialog).openDialogs).toHaveLength(0);
+  });
+
+  it('follows a newer session from another tab', async () => {
+    await open('/photos');
+    await minutes(30);
+    localStorage.setItem('auth_token', tokenFor(inOneHour()));
+    await minutes(45);
+    expect(router.url).toBe('/photos');
+    await minutes(16);
+    expect(router.url).toBe('/login?returnUrl=%2Fphotos');
+  });
+
+  it('notices on return that the session ended while the computer slept', async () => {
+    await open('/photos');
+    vi.setSystemTime(Date.now() + 2 * 3_600_000); // Moves the clock without running timers
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(router.url).toBe('/login?returnUrl=%2Fphotos');
+  });
+
+  it('leaves when another tab signs out', async () => {
+    await open('/photos');
+    localStorage.removeItem('auth_token');
+    window.dispatchEvent(new Event('storage'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(router.url).toBe('/login?returnUrl=%2Fphotos');
+  });
+
+  it('asks before dropping unsaved changes', async () => {
+    await open('/edit');
+    await minutes(61);
+    expect(router.url).toBe('/edit');
+    const [prompt] = TestBed.inject(MatDialog).openDialogs;
+    expect(document.body.textContent).toContain('Session Expired');
+    prompt.close(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(router.url).toBe('/login?returnUrl=%2Fedit');
   });
 });

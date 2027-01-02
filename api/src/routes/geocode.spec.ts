@@ -345,8 +345,33 @@ describe('limited to a country or state', () => {
       [5, 5],
       [60.5, 100.5],
     ]);
-    // The corners of the large part are 5 degrees away in both directions.
-    expect(sent('opentripmap')[0].radius).toBe(Math.ceil((Math.hypot(5, 5) * 20_040_000) / 180));
+    // The corners of the large part are 5 degrees away in both directions, and the lookup
+    // measures on a map that is stretched a little there.
+    const corner = (Math.hypot(5, 5) * 20_040_000) / 180;
+    expect(sent('opentripmap')[0].radius).toBeGreaterThan(corner);
+    expect(sent('opentripmap')[0].radius).toBeLessThan(corner * 1.01);
+  });
+
+  it('searches far enough to reach the south of Michigan', async () => {
+    const michigan = [
+      [-90.42, 41.7],
+      [-82.13, 41.7],
+      [-82.13, 48.31],
+      [-90.42, 48.31],
+      [-90.42, 41.7],
+    ];
+    const gallupPark = attraction('Gallup Park', 42.276, -83.698);
+    lookup.mockImplementation(async (url: string) => ({
+      data: url.includes('nominatim')
+        ? [{ geojson: { type: 'Polygon', coordinates: [michigan] } }]
+        : [gallupPark],
+    }));
+    (db.all as jest.Mock).mockImplementation(async (sql: string) =>
+      sql.includes('FROM countries') ? [us] : [{ id: 14, name: 'Michigan', country_id: 1 }]
+    );
+    expect(await names('attractions?q=gallup&state_id=14')).toEqual(['Gallup Park']);
+    // The lookup only answered with this park from about 510 km.
+    expect(sent('opentripmap')[0].radius).toBeGreaterThan(511_000);
   });
 
   it('covers a country with many parts in at most four searches', async () => {
@@ -507,7 +532,7 @@ describe('attraction guess', () => {
   /** The borders of the attractions, by name: from this latitude to the next */
   let borders: Record<string, [number, number]> | undefined;
   let famous: object[];
-  /** The US parks around a point, by latitude */
+  /** The US parks around a point, by latitude, and those right beside it */
   let parks: Record<string, [name: string, type: string][]> | undefined;
 
   /** The US stadiums near the photo */
@@ -522,9 +547,13 @@ describe('attraction guess', () => {
       sql.includes('FROM photos') ? near : attractions
     );
     lookup.mockImplementation(
-      async (url: string, { params }: { params: { q: string; geometry?: string } }) => {
+      async (
+        url: string,
+        { params }: { params: { q: string; geometry?: string; distance?: number } }
+      ) => {
         if (url.includes('PADUS')) {
-          const found = parks?.[params.geometry?.split(',')[1] ?? ''] ?? [];
+          const beside = params.distance ? 'beside ' : '';
+          const found = parks?.[beside + (params.geometry?.split(',')[1] ?? '')] ?? [];
           const features = found.map(([name, type]) => ({
             attributes: { OBJECTID: 7, Unit_Nm: name, Des_Tp: type },
             centroid: { x: -110.1, y: 44.1 },
@@ -682,6 +711,15 @@ describe('attraction guess', () => {
       expect(lookup.mock.calls.slice(-1)[0][1].params.objectIds).toBe('7');
       parks = {};
       expect(await geocodeService.getSuggestedAttraction('PAD-7')).toBeUndefined();
+    });
+
+    it('offers the park right beside the photo if it is not in one', async () => {
+      parks = { 'beside 44': [['River Park', 'LREC']] };
+      expect(await guesses()).toMatchObject([{ found: { name: 'River Park' }, inside: false }]);
+      attractions = [park(16, 'River Park', 44.02)];
+      expect(await guesses()).toMatchObject([{ listed: { id: 16 }, inside: false }]);
+      parks[44] = [['Hill Park', 'LP']];
+      expect(await guesses()).toMatchObject([{ found: { name: 'Hill Park' }, inside: true }]);
     });
 
     it('uses our own attraction for the park, or one right at the photo', async () => {

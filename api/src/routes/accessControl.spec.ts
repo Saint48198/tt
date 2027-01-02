@@ -294,6 +294,14 @@ describe('signed-in users who are not admins', () => {
       expect(create).toHaveBeenCalledWith(expect.objectContaining({ lat: 41.89 }), admin.id);
     });
 
+    it('names the city that already exists when an admin enters the details', async () => {
+      create.mockRejectedValueOnce(new DuplicateCityError('Rome', undefined, 'Italy', 12));
+      const details = { name: 'Rome', lat: 41.89, lng: 12.51, country_id: 8 };
+      const response = await request('POST', 'cities', adminToken, details);
+      expect(response.status).toBe(409);
+      expect((await response.json()).id).toBe(12);
+    });
+
     it('is refused without a known city and country', async () => {
       const add = (place_id: unknown) => request('POST', 'cities', memberToken, { place_id });
       expect((await add('3169070')).status).toBe(403);
@@ -370,6 +378,15 @@ describe('signed-in users who are not admins', () => {
       expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({ code: 'DUPLICATE_ATTRACTION', id: 12 });
       expect(create).toHaveBeenCalledWith(expect.objectContaining({ lat: 48.86 }), admin.id);
+    });
+
+    it('names the attraction that already exists when an admin enters the details', async () => {
+      const existing = { id: 12, name: 'Eiffel Tower', country_name: 'France' };
+      create.mockRejectedValueOnce(new DuplicateAttractionError(existing));
+      const details = { name: 'Eiffel Tower', lat: 48.86, lng: 2.29, country_id: 8 };
+      const response = await request('POST', 'attractions', adminToken, details);
+      expect(response.status).toBe(409);
+      expect((await response.json()).id).toBe(12);
     });
 
     it('works without the article, types and description', async () => {

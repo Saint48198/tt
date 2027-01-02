@@ -23,6 +23,9 @@
     (picked)="onCityPicked($event)"
     (typed)="onCityTyped()"
     (removed)="onCityRemoved()"
+    [allowEntry]="isAdmin"
+    [entered]="!!state.newCity()?.details"
+    (entryWanted)="enterCity($event)"
   >
     <button
       type="button"
@@ -31,7 +34,7 @@
       [title]="hasLocation() ? '' : 'This photo has no location'"
       (click)="guessCity()"
     >
-      {{ cityGuess.busy() ? 'Guessing…' : 'Guess city' }}
+      {{ cityGuess.busy() ? 'Looking up…' : 'Lookup city' }}
     </button>
   </app-city-field>
 
@@ -91,6 +94,9 @@
     (picked)="onAttractionPicked($event)"
     (typed)="onAttractionTyped()"
     (removed)="onAttractionRemoved()"
+    [allowEntry]="isAdmin"
+    [entered]="!!state.newAttraction()?.details"
+    (entryWanted)="enterAttraction($event)"
   >
     <button
       #guessLink
@@ -100,7 +106,7 @@
       [title]="hasLocation() ? '' : 'This photo has no location'"
       (click)="guessAttraction()"
     >
-      {{ attractionGuess.busy() ? 'Guessing…' : 'Guess attraction' }}
+      {{ attractionGuess.busy() ? 'Looking up…' : 'Lookup attraction' }}
     </button>
     <!-- Opens when more than one attraction fits, so it is not on the button. -->
     <span
